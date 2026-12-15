@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Signal News</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <div class="logo">Signal<span>News</span></div>
+    <div class="header-actions">
+      <a href="admin.html" class="admin-link">Admin</a>
+      <button id="followBtn" class="follow-btn">Follow</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="statusBar" class="status-bar"></div>
+    <div id="feed">
+      <div class="loading">Loading posts…</div>
+    </div>
+  </main>
+
+  <div id="toast"></div>
+
+  <footer>
+    Signal News · Follow to receive notifications of new posts
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

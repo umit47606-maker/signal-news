@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin — Signal News</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- LOGIN -->
+  <div id="loginScreen" class="container" style="max-width:360px;margin-top:80px">
+    <div class="card">
+      <h1 style="font-size:1.5rem;margin-bottom:8px">Admin Login</h1>
+      <p class="hint" style="margin-bottom:20px">Only you can publish posts.</p>
+      <div id="loginError" class="error">Wrong username or password.</div>
+      <label for="username">Username</label>
+      <input type="text" id="username" value="admin" autocomplete="username" />
+      <label for="password">Password</label>
+      <input type="password" id="password" placeholder="Enter password" autocomplete="current-password" />
+      <button class="btn" id="loginBtn" style="width:100%">Log in</button>
+      <p class="hint" style="margin-top:16px;text-align:center">
+        Default: <strong>admin</strong> / <strong>signal2026</strong>
+      </p>
+    </div>
+  </div>
+
+  <!-- DASHBOARD -->
+  <div id="adminScreen" class="container hidden">
+    <div class="top-bar">
+      <div>
+        <h1 style="font-size:1.4rem">Publish Post</h1>
+        <p class="hint" style="margin:0">Content goes live on the public feed</p>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center">
+        <a href="index.html" class="link">← View feed</a>
+        <button class="btn btn-secondary" id="logoutBtn" style="padding:8px 14px;font-size:0.85rem">Log out</button>
+      </div>
+    </div>
+
+    <div id="successMsg" class="success">Post published successfully!</div>
+
+    <div class="card">
+      <label for="caption">Caption / News text</label>
+      <textarea id="caption" placeholder="Write the news post here..."></textarea>
+
+      <label for="imageUrl">Image URL (optional)</label>
+      <input type="url" id="imageUrl" placeholder="https://example.com/photo.jpg" />
+      <p class="hint">Leave empty for a placeholder. Paste any public image link.</p>
+
+      <button class="btn" id="publishBtn">Publish Post</button>
+    </div>
+
+    <div class="card">
+      <h2 style="font-size:1.1rem;margin-bottom:12px">Published posts</h2>
+      <ul id="postList" class="post-list"></ul>
+      <p id="emptyState" class="hint" style="display:none">No posts yet.</p>
+    </div>
+  </div>
+
+  <script src="admin.js"></script>
+</body>
+</html>
