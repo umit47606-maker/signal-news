@@ -2,9 +2,7 @@
  * Signal News – Admin panel
  */
 
-const API_BASE = window.location.origin.includes('localhost') || window.location.protocol === 'file:'
-  ? 'http://localhost:3000'
-  : '';
+const API_BASE = ''; // same origin
 
 const loginScreen = document.getElementById('loginScreen');
 const adminScreen = document.getElementById('adminScreen');

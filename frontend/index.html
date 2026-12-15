@@ -3,30 +3,51 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Signal News</title>
-  <link rel="stylesheet" href="styles.css" />
+  <title>Naija Signal · News, Trends &amp; Updates</title>
+  <meta name="description" content="Na here we dey gist you the latest news, trends and updates. No long talk, just the facts." />
+  <meta name="theme-color" content="#0b6b34" />
+  <link rel="icon" href="img/logo-small.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="feed.css" />
 </head>
 <body>
-  <header>
-    <div class="logo">Signal<span>News</span></div>
-    <div class="header-actions">
-      <a href="admin.html" class="admin-link">Admin</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="Naija Signal home"><img src="img/logo.png" alt="Naija Signal" /></a>
       <button id="followBtn" class="follow-btn">Follow</button>
     </div>
   </header>
 
-  <main>
-    <div id="statusBar" class="status-bar"></div>
-    <div id="feed">
-      <div class="loading">Loading posts…</div>
-    </div>
-  </main>
+  <div class="layout">
+    <main class="column">
+      <section class="stories" id="stories" aria-label="Sections"></section>
+      <div id="statusBar" class="status-bar"></div>
+      <div id="filterNote" class="filter-note"></div>
+      <div id="feed">
+        <div class="skeleton"></div>
+        <div class="skeleton"></div>
+      </div>
+    </main>
+
+    <aside class="side">
+      <div class="profile-card">
+        <div class="ring"><img src="img/logo.png" alt="" /></div>
+        <h2>Naija Signal <span class="tick" title="Verified"></span></h2>
+        <p class="handle">@naijasignal</p>
+        <p class="bio">Na here we dey gist you the latest news, trends and updates. No long talk, just the facts.</p>
+        <div class="stats">
+          <div><b id="statPosts">0</b><span>posts</span></div>
+          <div><b>5,080</b><span>followers</span></div>
+        </div>
+        <p class="tagline">Stay informed. Stay ahead.</p>
+      </div>
+    </aside>
+  </div>
 
   <div id="toast"></div>
-
-  <footer>
-    Signal News · Follow to receive notifications of new posts
-  </footer>
+  <footer>© Naija Signal · News · Trends · Updates</footer>
 
   <script src="app.js"></script>
 </body>
