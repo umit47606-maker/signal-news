@@ -14,6 +14,7 @@ const logoutBtn = document.getElementById('logoutBtn');
 const publishBtn = document.getElementById('publishBtn');
 const captionInput = document.getElementById('caption');
 const imageUrlInput = document.getElementById('imageUrl');
+const sectionInput = document.getElementById('section');
 
 // ---------- Photo picker ----------
 const dropzone = document.getElementById('dropzone');
@@ -165,7 +166,7 @@ async function loadPosts() {
       li.innerHTML = `
         <div class="post-preview">
           <strong>${escapeHtml(post.caption.substring(0, 90))}${post.caption.length > 90 ? '…' : ''}</strong>
-          <div class="meta">${timeAgo(post.created_at)} · ${(post.likes || 0).toLocaleString()} likes</div>
+          <div class="meta">${escapeHtml(post.section || 'News')} · ${timeAgo(post.created_at)} · ${(post.likes || 0).toLocaleString()} likes</div>
         </div>
         <button class="btn btn-danger" data-id="${post.id}">Delete</button>
       `;
@@ -208,7 +209,8 @@ publishBtn.addEventListener('click', async () => {
       },
       body: JSON.stringify({
         caption,
-        imageUrl
+        imageUrl,
+        section: sectionInput.value
       })
     });
 
