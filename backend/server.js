@@ -238,6 +238,11 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// Admin lives on its own page, not linked from the public feed
+app.get('/admin', (req, res) => {
+  res.sendFile(path.join(__dirname, '../frontend/admin.html'));
+});
+
 // SPA fallback
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, '../frontend/index.html'));
