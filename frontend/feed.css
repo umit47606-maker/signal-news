@@ -92,9 +92,9 @@ button { font-family: inherit; }
   background: var(--green-bright) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.6 2.6L12 5.6' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% no-repeat; }
 
 /* Media */
-.media { position: relative; background: var(--mint); overflow: hidden; }
-.post-image { width: 100%; display: block; max-height: 720px; min-height: 240px; object-fit: cover; aspect-ratio: 16 / 11; }
-.post-image.placeholder { display: flex; align-items: center; justify-content: center; text-align: center; color: var(--green); font-family: var(--head); font-size: 20px; background: linear-gradient(135deg, #f1faf4, #d5eddd); }
+.media { position: relative; background: #fff; overflow: hidden; }
+.post-image { width: 100%; height: auto; display: block; }  /* full photo, never cropped */
+.post-image.placeholder { min-height: 240px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--green); font-family: var(--head); font-size: 20px; background: linear-gradient(135deg, #f1faf4, #d5eddd); }
 .hero { aspect-ratio: 4 / 3; display: flex; flex-direction: column; justify-content: flex-end; padding: 30px 28px 30px; color: #fff; position: relative;
   background: radial-gradient(500px 280px at 90% 0%, rgba(23,163,74,.55), transparent 70%), linear-gradient(150deg, var(--green-dark), var(--green)); }
 .hero::before { content: ""; position: absolute; inset: 0; opacity: .08; background: url(img/logo.png) 120% 110%/70% no-repeat; filter: brightness(8); }

@@ -382,3 +382,11 @@ a.link {
 }
 
 a.link:hover { text-decoration: underline; }
+
+/* Photo upload (admin) */
+.dropzone { border: 2px dashed #bfe0c9; border-radius: 14px; padding: 22px; text-align: center; cursor: pointer; background: #f6fbf8; transition: .15s; margin-bottom: 4px; }
+.dropzone:hover, .dropzone.drag, .dropzone:focus { border-color: #17a34a; background: #e8f5ec; outline: none; }
+.dropzone strong { display: block; color: #0b6b34; font-size: 1rem; margin-bottom: 4px; }
+.dropzone span { font-size: 0.85rem; color: #66736b; }
+.photo-preview img { max-width: 100%; max-height: 420px; border-radius: 10px; display: block; margin: 0 auto 12px; }
+.photo-preview[hidden], #dropHint[hidden] { display: none; }

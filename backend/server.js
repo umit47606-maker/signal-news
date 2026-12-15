@@ -86,6 +86,11 @@ let db = loadDb();
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 
+// Uploaded photos live next to the database (on the volume in production)
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '30d', immutable: true }));
+
 // Serve frontend
 app.use(express.static(path.join(__dirname, '../frontend')));
 
@@ -124,6 +129,32 @@ app.post('/api/admin/login', (req, res) => {
 
   res.json({ token, username: admin.username });
 });
+
+// ---------- Photo upload (admin only) ----------
+function detectImageExt(buf) {
+  if (buf.length > 12 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.length > 12 && buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (buf.length > 12 && buf.slice(0, 4).toString() === 'RIFF' && buf.slice(8, 12).toString() === 'WEBP') return 'webp';
+  if (buf.length > 12 && buf.slice(0, 3).toString() === 'GIF') return 'gif';
+  return null;
+}
+
+app.post('/api/upload', requireAdmin,
+  express.raw({ type: () => true, limit: '15mb' }),
+  (req, res) => {
+    const buf = req.body;
+    if (!Buffer.isBuffer(buf) || buf.length === 0) {
+      return res.status(400).json({ error: 'No image received' });
+    }
+    const ext = detectImageExt(buf);
+    if (!ext) {
+      return res.status(400).json({ error: 'Only JPG, PNG, WEBP or GIF images are allowed' });
+    }
+    const name = `${uuidv4()}.${ext}`;
+    fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
+    res.status(201).json({ url: `/uploads/${name}` });
+  }
+);
 
 // ---------- Posts ----------
 app.get('/api/posts', (req, res) => {
@@ -166,6 +197,10 @@ app.post('/api/posts', requireAdmin, (req, res) => {
 
 app.delete('/api/posts/:id', requireAdmin, (req, res) => {
   const before = db.posts.length;
+  const removed = db.posts.find(p => p.id === req.params.id);
+  if (removed && /^\/uploads\/[\w-]+\.(jpg|png|webp|gif)$/.test(removed.image_url || '')) {
+    fs.unlink(path.join(UPLOAD_DIR, path.basename(removed.image_url)), () => {});
+  }
   db.posts = db.posts.filter(p => p.id !== req.params.id);
   db.notifications = db.notifications.filter(n => n.post_id !== req.params.id);
   if (db.posts.length === before) {

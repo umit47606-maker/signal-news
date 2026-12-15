@@ -14,6 +14,51 @@ const logoutBtn = document.getElementById('logoutBtn');
 const publishBtn = document.getElementById('publishBtn');
 const captionInput = document.getElementById('caption');
 const imageUrlInput = document.getElementById('imageUrl');
+
+// ---------- Photo picker ----------
+const dropzone = document.getElementById('dropzone');
+const photoFile = document.getElementById('photoFile');
+const photoPreview = document.getElementById('photoPreview');
+const photoImg = document.getElementById('photoImg');
+const dropHint = document.getElementById('dropHint');
+let selectedPhoto = null;
+
+function setPhoto(file) {
+  if (file && !/^image\/(jpeg|png|webp|gif)$/.test(file.type)) {
+    alert('Please choose a JPG, PNG, WEBP or GIF image.');
+    return;
+  }
+  if (file && file.size > 15 * 1024 * 1024) {
+    alert('That photo is over 15 MB. Please choose a smaller one.');
+    return;
+  }
+  if (photoImg.src.startsWith('blob:')) URL.revokeObjectURL(photoImg.src);
+  selectedPhoto = file || null;
+  photoPreview.hidden = !file;
+  dropHint.hidden = !!file;
+  if (file) photoImg.src = URL.createObjectURL(file);
+  else { photoFile.value = ''; photoImg.removeAttribute('src'); }
+}
+
+dropzone.addEventListener('click', e => { if (!e.target.closest('#removePhoto')) photoFile.click(); });
+dropzone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); photoFile.click(); } });
+photoFile.addEventListener('change', () => setPhoto(photoFile.files[0]));
+document.getElementById('removePhoto').addEventListener('click', () => setPhoto(null));
+['dragenter', 'dragover'].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.add('drag'); }));
+['dragleave', 'drop'].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.remove('drag'); }));
+dropzone.addEventListener('drop', e => setPhoto(e.dataTransfer.files[0]));
+
+async function uploadPhoto(file) {
+  const res = await fetch(`${API_BASE}/api/upload`, {
+    method: 'POST',
+    headers: { 'Content-Type': file.type, Authorization: `Bearer ${getToken()}` },
+    body: file
+  });
+  if (res.status === 401) throw Object.assign(new Error('expired'), { expired: true });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Photo upload failed');
+  return data.url;
+}
 const successMsg = document.getElementById('successMsg');
 const postList = document.getElementById('postList');
 const emptyState = document.getElementById('emptyState');
@@ -151,7 +196,10 @@ publishBtn.addEventListener('click', async () => {
   }
 
   publishBtn.disabled = true;
+  publishBtn.textContent = selectedPhoto ? 'Uploading photo…' : 'Publishing…';
   try {
+    let imageUrl = imageUrlInput.value.trim() || null;
+    if (selectedPhoto) imageUrl = await uploadPhoto(selectedPhoto);
     const res = await fetch(`${API_BASE}/api/posts`, {
       method: 'POST',
       headers: {
@@ -160,7 +208,7 @@ publishBtn.addEventListener('click', async () => {
       },
       body: JSON.stringify({
         caption,
-        imageUrl: imageUrlInput.value.trim() || null
+        imageUrl
       })
     });
 
@@ -179,13 +227,21 @@ publishBtn.addEventListener('click', async () => {
 
     captionInput.value = '';
     imageUrlInput.value = '';
+    setPhoto(null);
     successMsg.classList.add('show');
     setTimeout(() => successMsg.classList.remove('show'), 3000);
     loadPosts();
   } catch (err) {
-    alert('Could not reach the server.');
+    if (err.expired) {
+      clearToken();
+      showLogin();
+      alert('Session expired. Please log in again.');
+    } else {
+      alert(err.message && err.message !== 'Failed to fetch' ? err.message : 'Could not reach the server.');
+    }
     console.error(err);
   } finally {
     publishBtn.disabled = false;
+    publishBtn.textContent = 'Publish Post';
   }
 });
