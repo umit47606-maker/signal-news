@@ -5,49 +5,80 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Naija Signal · News, Trends &amp; Updates</title>
   <meta name="description" content="Na here we dey gist you the latest news, trends and updates. No long talk, just the facts." />
-  <meta name="theme-color" content="#0b6b34" />
-  <link rel="icon" href="img/logo-small.png" />
+  <meta name="theme-color" content="#06461f" />
+  <link rel="icon" href="img/signal.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="feed.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a class="brand" href="/" aria-label="Naija Signal home"><img src="img/logo.png" alt="Naija Signal" /></a>
-      <button id="followBtn" class="follow-btn">Follow</button>
+  <div class="strip">
+    <div class="wrap">
+      <span id="today"></span>
+      <span class="strip-tag">News · Trends · Updates</span>
     </div>
+  </div>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="/" aria-label="Naija Signal home"><img src="img/logo.png" alt="Naija Signal" /></a>
+      <div class="actions">
+        <button id="searchBtn" class="icon-btn" aria-label="Search news" title="Search (/)">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+        </button>
+        <button id="followBtn" class="follow-btn">Follow</button>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="Sections"><div class="wrap" id="tabs"></div></nav>
   </header>
 
-  <div class="layout">
+  <div id="statusBar" class="status-bar" role="status"><div class="wrap"></div></div>
+
+  <div class="wrap layout">
     <main class="column">
-      <section class="stories" id="stories" aria-label="Sections"></section>
-      <div id="statusBar" class="status-bar"></div>
       <div id="filterNote" class="filter-note"></div>
       <div id="feed">
         <div class="skeleton"></div>
         <div class="skeleton"></div>
       </div>
+      <div id="sentinel"></div>
     </main>
 
     <aside class="side">
       <div class="profile-card">
         <div class="ring"><img src="img/logo.png" alt="" /></div>
         <h2>Naija Signal <span class="tick" title="Verified"></span></h2>
-        <p class="handle">@naijasignal</p>
         <p class="bio">Na here we dey gist you the latest news, trends and updates. No long talk, just the facts.</p>
         <div class="stats">
-          <div><b id="statPosts">0</b><span>posts</span></div>
+          <div><b id="statPosts">0</b><span>stories</span></div>
           <div><b>5,080</b><span>followers</span></div>
         </div>
-        <p class="tagline">Stay informed. Stay ahead.</p>
+      </div>
+      <div class="latest-card">
+        <h3>Latest headlines</h3>
+        <ol id="latestList"></ol>
       </div>
     </aside>
   </div>
 
+  <!-- Search overlay -->
+  <div id="search" class="search" hidden>
+    <div class="search-box" role="dialog" aria-label="Search news">
+      <div class="search-input">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+        <input id="searchInput" type="search" placeholder="Search all Naija Signal stories" autocomplete="off" />
+        <button id="searchClose" class="esc">Esc</button>
+      </div>
+      <div id="searchResults" class="search-results"></div>
+    </div>
+  </div>
+
   <div id="toast"></div>
-  <footer>© Naija Signal · News · Trends · Updates</footer>
+  <footer>
+    <img src="img/logo.png" alt="Naija Signal" />
+    <p>© Naija Signal · News · Trends · Updates</p>
+  </footer>
 
   <script src="app.js"></script>
 </body>
