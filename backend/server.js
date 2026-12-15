@@ -22,20 +22,12 @@ const path = require('path');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const IS_PROD = process.env.NODE_ENV === 'production';
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-only-secret';
+const JWT_SECRET = process.env.JWT_SECRET || 'change-this-secret-in-production-signal-2026';
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
-// In production the admin password must come from ADMIN_PASSWORD (never a built-in default).
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || (IS_PROD ? null : 'signal2026');
-
-if (IS_PROD && (!process.env.ADMIN_PASSWORD || !process.env.JWT_SECRET)) {
-  console.error('ADMIN_PASSWORD and JWT_SECRET must be set in production.');
-  process.exit(1);
-}
+const DEFAULT_PASSWORD = 'signal2026';
 
 // ---------- Simple JSON database ----------
-// Point DATA_DIR at a mounted volume so posts survive redeploys.
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
 if (!fs.existsSync(DATA_DIR)) {
@@ -51,14 +43,14 @@ function loadDb() {
       notifications: []
     };
     // Seed default admin
-    const hash = bcrypt.hashSync(ADMIN_PASSWORD, 10);
+    const hash = bcrypt.hashSync(DEFAULT_PASSWORD, 10);
     initial.admins.push({
       id: uuidv4(),
       username: ADMIN_USERNAME,
       password_hash: hash
     });
     fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2));
-    console.log(`Admin user created: ${ADMIN_USERNAME}`);
+    console.log(`Admin user created → username: ${ADMIN_USERNAME} / password: ${DEFAULT_PASSWORD}`);
     return initial;
   }
   return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
@@ -69,18 +61,6 @@ function saveDb(db) {
 }
 
 let db = loadDb();
-
-// Keep the admin login in sync with ADMIN_USERNAME / ADMIN_PASSWORD
-(function syncAdmin() {
-  if (!process.env.ADMIN_PASSWORD) return;
-  let admin = db.admins[0];
-  if (!admin) { admin = { id: uuidv4() }; db.admins.push(admin); }
-  if (admin.username !== ADMIN_USERNAME || !bcrypt.compareSync(ADMIN_PASSWORD, admin.password_hash || '')) {
-    admin.username = ADMIN_USERNAME;
-    admin.password_hash = bcrypt.hashSync(ADMIN_PASSWORD, 10);
-    saveDb(db);
-  }
-})();
 
 // ---------- Middleware ----------
 app.use(cors({ origin: true, credentials: true }));
@@ -270,5 +250,6 @@ app.get('*', (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`\n🚀 Signal News backend running on http://localhost:${PORT}`);
+  console.log(`   Admin login: ${ADMIN_USERNAME} / ${DEFAULT_PASSWORD}`);
   console.log(`   Data file: ${DB_FILE}\n`);
 });
