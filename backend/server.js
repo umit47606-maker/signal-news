@@ -163,7 +163,8 @@ app.get('/api/posts', (req, res) => {
 });
 
 app.post('/api/posts', requireAdmin, (req, res) => {
-  const { caption, imageUrl } = req.body;
+  const { caption, imageUrl, section } = req.body;
+  const postSection = ['News', 'Business', 'Politics', 'Podcast', 'Videos'].includes(section) ? section : 'News';
   if (!caption || !caption.trim()) {
     return res.status(400).json({ error: 'Caption is required' });
   }
@@ -172,6 +173,7 @@ app.post('/api/posts', requireAdmin, (req, res) => {
     id: uuidv4(),
     caption: caption.trim(),
     image_url: imageUrl || null,
+    section: postSection,
     likes: Math.floor(Math.random() * 300) + 40,
     created_at: Date.now()
   };

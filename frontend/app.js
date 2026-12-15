@@ -103,17 +103,17 @@ followBtn.addEventListener('click', async () => {
 if (isFollowing()) updateFollowUI(true, false);
 
 // ---------- Turning a caption into a news story ----------
-const SECTIONS = ['News', 'Business', 'Politics', 'Sports', 'Entertainment', 'Trends', 'Updates', 'Features'];
+const SECTIONS = ['News', 'Business', 'Politics', 'Podcast', 'Videos'];
 
 function parsePost(post) {
   let text = (post.caption || '').trim();
   const tags = (text.match(/#[\p{L}\d_]+/gu) || []).map(t => t.slice(1).toLowerCase());
   text = text.replace(/\s*#[\p{L}\d_]+/gu, '').trim();
 
-  let section = null;
-  const prefix = text.match(/^(?:naija signal\s+)?(news|business|politics|sports|entertainment|trends|updates|features)\s*[:\-–—]\s*/i);
+  let section = SECTIONS.includes(post.section) ? post.section : null;
+  const prefix = text.match(/^(?:naija signal\s+)?(news|business|politics|podcast|videos|sports|entertainment|trends|updates|features)\s*[:\-–—]\s*/i);
   if (prefix) {
-    section = SECTIONS.find(s => s.toLowerCase() === prefix[1].toLowerCase());
+    if (!section) section = SECTIONS.find(s => s.toLowerCase() === prefix[1].toLowerCase());
     text = text.slice(prefix[0].length);
   }
   if (!section) section = SECTIONS.find(s => tags.includes(s.toLowerCase()));
@@ -269,9 +269,9 @@ function applyFilter() {
 }
 
 function renderTabs() {
-  const present = SECTIONS.filter(s => allPosts.some(p => p.p.section === s));
-  const names = ['All', ...present];
-  $('tabs').innerHTML = names.map(n => `<button class="tab ${n === activeSection ? 'active' : ''}" data-s="${n}">${n}</button>`).join('');
+  const names = ['Home', ...SECTIONS];
+  const selected = activeSection === 'All' ? 'Home' : activeSection;
+  $('tabs').innerHTML = names.map(n => `<button class="tab ${n === selected ? 'active' : ''}" data-s="${n === 'Home' ? 'All' : n}">${n}</button>`).join('');
 }
 $('tabs').addEventListener('click', e => {
   const t = e.target.closest('.tab');
