@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "Naija Signal",
+  "short_name": "Naija Signal",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#06461f",
+  "icons": [
+    { "src": "/img/push-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/img/push-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

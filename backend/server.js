@@ -27,6 +27,8 @@ const JWT_SECRET = process.env.JWT_SECRET || 'dev-only-secret';
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
 // In production the admin password must come from ADMIN_PASSWORD (never a built-in default).
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || (IS_PROD ? null : 'signal2026');
+const ONESIGNAL_APP_ID = process.env.ONESIGNAL_APP_ID || '';
+const ONESIGNAL_API_KEY = process.env.ONESIGNAL_API_KEY || '';
 
 if (IS_PROD && (!process.env.ADMIN_PASSWORD || !process.env.JWT_SECRET)) {
   console.error('ADMIN_PASSWORD and JWT_SECRET must be set in production.');
@@ -69,6 +71,9 @@ function saveDb(db) {
 }
 
 let db = loadDb();
+// Add push fields without disturbing existing JSON data.
+if (!Array.isArray(db.push_campaigns)) db.push_campaigns = [];
+if (!Array.isArray(db.followers)) db.followers = [];
 
 // Keep the admin login in sync with ADMIN_USERNAME / ADMIN_PASSWORD
 (function syncAdmin() {
@@ -157,13 +162,64 @@ app.post('/api/upload', requireAdmin,
 );
 
 // ---------- Posts ----------
+app.get('/api/push/config', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ enabled: Boolean(ONESIGNAL_APP_ID), appId: ONESIGNAL_APP_ID || null });
+});
+
+function validSubscriptionId(value) {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function pushSubscribers() {
+  return [...new Set(db.followers.filter(f => f.active !== false && f.push_subscription_id).map(f => f.push_subscription_id))];
+}
+
+function validPushInput(body) {
+  const title = typeof body.title === 'string' ? body.title.trim() : '';
+  const message = typeof body.message === 'string' ? body.message.trim() : '';
+  const url = typeof body.url === 'string' ? body.url.trim() : '/';
+  if (!title || title.length > 80) return { error: 'Title is required and must be 80 characters or fewer' };
+  if (!message || message.length > 240) return { error: 'Message is required and must be 240 characters or fewer' };
+  if (url.length > 2048 || !url.startsWith('/') || url.startsWith('//') || /[\r\n]/.test(url)) return { error: 'Link must be a site-relative path' };
+  return { title, message, url };
+}
+
+async function sendPush(title, message, url, name, subscriptionIds = pushSubscribers()) {
+  if (!ONESIGNAL_APP_ID || !ONESIGNAL_API_KEY) throw new Error('OneSignal is not configured. Set ONESIGNAL_APP_ID and ONESIGNAL_API_KEY.');
+  if (!subscriptionIds.length) return { id: null, recipients: 0 };
+  if (subscriptionIds.length > 20000) throw new Error('This campaign exceeds OneSignal’s 20,000-subscription request limit.');
+  const response = await fetch('https://api.onesignal.com/notifications', {
+    method: 'POST',
+    headers: { Authorization: `Key ${ONESIGNAL_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ app_id: ONESIGNAL_APP_ID, include_subscription_ids: subscriptionIds, headings: { en: title }, contents: { en: message }, url, name })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result.errors) {
+    const errors = result.errors;
+    const invalidIds = errors && !Array.isArray(errors) && (errors.invalid_subscription_ids || errors.invalid_player_ids);
+    if (Array.isArray(invalidIds) && invalidIds.length) {
+      const invalid = new Set(invalidIds);
+      db.followers = db.followers.map(f => invalid.has(f.push_subscription_id) ? { ...f, push_subscription_id: null, updated_at: Date.now() } : f);
+      saveDb(db);
+    }
+    throw new Error((Array.isArray(errors) ? errors.join(', ') : typeof errors === 'string' ? errors : 'OneSignal request failed').slice(0, 300));
+  }
+  return { id: result.id || null, recipients: subscriptionIds.length };
+}
+
+app.get('/api/followers/count', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ count: db.followers.filter(f => f.active !== false).length });
+});
+
 app.get('/api/posts', (req, res) => {
   const posts = [...db.posts].sort((a, b) => b.created_at - a.created_at);
   res.json(posts);
 });
 
 app.post('/api/posts', requireAdmin, (req, res) => {
-  const { caption, imageUrl, section } = req.body;
+  const { caption, imageUrl, section, notifySubscribers = true } = req.body;
   const postSection = ['News', 'Business', 'Politics', 'Podcast', 'Videos'].includes(section) ? section : 'News';
   if (!caption || !caption.trim()) {
     return res.status(400).json({ error: 'Caption is required' });
@@ -175,7 +231,8 @@ app.post('/api/posts', requireAdmin, (req, res) => {
     image_url: imageUrl || null,
     section: postSection,
     likes: Math.floor(Math.random() * 300) + 40,
-    created_at: Date.now()
+    created_at: Date.now(),
+    notify_subscribers: notifySubscribers !== false
   };
 
   db.posts.push(post);
@@ -194,6 +251,17 @@ app.post('/api/posts', requireAdmin, (req, res) => {
   }
 
   saveDb(db);
+  if (post.notify_subscribers && pushSubscribers().length) {
+    const headline = post.caption.split(/[\n.!?]/, 1)[0].trim().slice(0, 80) || 'New Naija Signal story';
+    sendPush(headline, post.caption.slice(0, 240), `/#post-${post.id}`, `post-${post.id}`)
+      .then(result => {
+        post.push_message_id = result.id;
+        post.push_sent_at = Date.now();
+        post.push_recipient_count = result.recipients;
+        saveDb(db);
+      })
+      .catch(error => { post.push_error = error.message; saveDb(db); console.error('Automatic push failed:', error.message); });
+  }
   res.status(201).json(post);
 });
 
@@ -214,7 +282,8 @@ app.delete('/api/posts/:id', requireAdmin, (req, res) => {
 
 // ---------- Follow ----------
 app.post('/api/follow', (req, res) => {
-  let { followerToken } = req.body;
+  let { followerToken, subscriptionId } = req.body;
+  if (subscriptionId && !validSubscriptionId(subscriptionId)) return res.status(400).json({ error: 'Invalid push subscription ID' });
 
   if (!followerToken) {
     followerToken = uuidv4();
@@ -222,12 +291,22 @@ app.post('/api/follow', (req, res) => {
 
   const existing = db.followers.find(f => f.follower_token === followerToken);
   if (existing) {
+    existing.active = true;
+    if (subscriptionId) {
+      if (req.body.subscribed === false) {
+        db.followers = db.followers.map(f => f.push_subscription_id === subscriptionId ? { ...f, push_subscription_id: null, updated_at: Date.now() } : f);
+      } else existing.push_subscription_id = subscriptionId;
+    }
+    existing.updated_at = Date.now();
+    saveDb(db);
     return res.json({ followerToken, alreadyFollowing: true });
   }
 
   db.followers.push({
     id: uuidv4(),
     follower_token: followerToken,
+    push_subscription_id: subscriptionId || null,
+    active: true,
     created_at: Date.now()
   });
   saveDb(db);
@@ -236,11 +315,11 @@ app.post('/api/follow', (req, res) => {
 });
 
 app.post('/api/unfollow', (req, res) => {
-  const { followerToken } = req.body;
+  const { followerToken, subscriptionId } = req.body;
   if (!followerToken) {
     return res.status(400).json({ error: 'followerToken required' });
   }
-  db.followers = db.followers.filter(f => f.follower_token !== followerToken);
+  db.followers = db.followers.filter(f => f.follower_token !== followerToken && (!subscriptionId || f.push_subscription_id !== subscriptionId));
   db.notifications = db.notifications.filter(n => n.follower_token !== followerToken);
   saveDb(db);
   res.json({ success: true });
@@ -249,7 +328,7 @@ app.post('/api/unfollow', (req, res) => {
 app.get('/api/follow/status', (req, res) => {
   const token = req.query.token;
   if (!token) return res.json({ following: false });
-  const found = db.followers.some(f => f.follower_token === token);
+  const found = db.followers.some(f => f.follower_token === token && f.active !== false);
   res.json({ following: found });
 });
 
@@ -283,6 +362,49 @@ app.post('/api/notifications/read', (req, res) => {
   }
   saveDb(db);
   res.json({ success: true });
+});
+
+// ---------- Admin push campaigns ----------
+app.get('/api/admin/push/stats', requireAdmin, (req, res) => {
+  res.json({ followers: db.followers.filter(f => f.active !== false).length, subscribers: pushSubscribers().length, campaigns: db.push_campaigns.length, configured: Boolean(ONESIGNAL_APP_ID && ONESIGNAL_API_KEY) });
+});
+
+app.get('/api/admin/push/campaigns', requireAdmin, (req, res) => {
+  res.json(db.push_campaigns.slice().sort((a, b) => b.created_at - a.created_at));
+});
+
+app.post('/api/admin/push/campaigns', requireAdmin, async (req, res) => {
+  const input = validPushInput(req.body);
+  if (input.error) return res.status(400).json({ error: input.error });
+  const recipients = pushSubscribers();
+  if (!recipients.length) return res.status(400).json({ error: 'There are no active push subscribers yet' });
+  const campaign = { id: uuidv4(), title: input.title, message: input.message, url: input.url, type: req.body.type === 'breaking' ? 'breaking' : 'campaign', created_at: Date.now(), recipients, stats: null };
+  try {
+    const result = await sendPush(input.title, input.message, input.url, campaign.id, recipients);
+    campaign.onesignal_message_id = result.id;
+    db.push_campaigns.push(campaign);
+    saveDb(db);
+    res.status(201).json(campaign);
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
+app.get('/api/admin/push/campaigns/:id/stats', requireAdmin, async (req, res) => {
+  const campaign = db.push_campaigns.find(c => c.id === req.params.id);
+  if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
+  if (!campaign.onesignal_message_id) return res.json({ stats: campaign.stats, unavailable: true });
+  if (!ONESIGNAL_APP_ID || !ONESIGNAL_API_KEY) return res.status(503).json({ error: 'OneSignal is not configured' });
+  try {
+    const response = await fetch(`https://api.onesignal.com/notifications/${encodeURIComponent(campaign.onesignal_message_id)}?app_id=${encodeURIComponent(ONESIGNAL_APP_ID)}`, { headers: { Authorization: `Key ${ONESIGNAL_API_KEY}` } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) return res.status(502).json({ error: 'Could not load delivery statistics' });
+    campaign.stats = { successful: data.successful ?? null, failed: data.failed ?? null, errored: data.errored ?? null, received: data.received ?? null, converted: data.converted ?? null };
+    saveDb(db);
+    res.json({ stats: campaign.stats });
+  } catch {
+    res.status(502).json({ error: 'Could not load delivery statistics' });
+  }
 });
 
 // Health

@@ -44,6 +44,51 @@ function deleteCookie(name) {
 
 $('today').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
+// ---------- OneSignal Web Push ----------
+let oneSignalInstance = null;
+let pushConfigured = false;
+let pushSetupError = null;
+(async () => {
+  try {
+    const configRes = await fetch(`${API_BASE}/api/push/config`);
+    const config = await configRes.json();
+    pushConfigured = Boolean(config.enabled && config.appId);
+    if (!pushConfigured) return;
+    if (isFollowing()) updateFollowUI(true, false);
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    const ready = new Promise((resolve, reject) => {
+      window.OneSignalDeferred.push(async OneSignal => {
+        try {
+          await OneSignal.init({ appId: config.appId, serviceWorkerPath: 'OneSignalSDKWorker.js', serviceWorkerParam: { scope: '/' }, autoResubscribe: true, welcomeNotification: { disable: true } });
+          oneSignalInstance = OneSignal;
+          resolve(OneSignal);
+        } catch (error) { reject(error); }
+      });
+    });
+    const sdk = document.createElement('script');
+    sdk.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
+    sdk.defer = true;
+    sdk.onerror = () => pushSetupError = new Error('Could not load the notification service');
+    document.head.appendChild(sdk);
+    await ready;
+    OneSignalDeferred.push(OneSignal => {
+      OneSignal.User.PushSubscription.addEventListener('change', async event => {
+        const token = getToken();
+        const subscriptionId = event.current.id || event.previous.id;
+        if (!token || !subscriptionId) return;
+        try { await fetch(`${API_BASE}/api/follow`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ followerToken: token, subscriptionId, subscribed: event.current.optedIn === true }) }); } catch {}
+      });
+    });
+  } catch (error) { pushSetupError = error; console.warn('Push notifications unavailable:', error); }
+})();
+
+function isAppleMobile() {
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function isHomeScreenApp() {
+  return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches;
+}
+
 // ---------- Follow (cookie: signal_followed=true, 1 year) ----------
 const FOLLOW_COOKIE = 'signal_followed';
 const followBtn = $('followBtn');
@@ -59,45 +104,93 @@ function isFollowing() {
 function updateFollowUI(following, justFollowed) {
   followBtn.textContent = following ? 'Following' : 'Follow';
   followBtn.classList.toggle('following', following);
-  const msg = statusBar.querySelector('.wrap');
-  if (following) {
-    msg.textContent = justFollowed
-      ? 'You are now following Naija Signal. Cookie saved: signal_followed=true (kept for 1 year).'
-      : 'You are following Naija Signal. We remembered you (cookie signal_followed=true).';
-  }
+  const msg = statusBar.querySelector('.status-message');
+  document.getElementById('enablePushBtn').hidden = !pushConfigured;
+  if (following) msg.textContent = 'You are following Naija Signal.';
   statusBar.classList.toggle('visible', following);
 }
 
 followBtn.addEventListener('click', async () => {
   followBtn.disabled = true;
   if (!isFollowing()) {
+    let subscriptionId = null;
+    let pushMessage = 'You are now following Naija Signal';
+    if (oneSignalInstance) {
+      try {
+        if (!oneSignalInstance.Notifications.isPushSupported()) {
+          pushMessage = isAppleMobile() && !isHomeScreenApp() ? 'Followed. On iPhone or iPad, add Naija Signal to your Home Screen to enable push notifications.' : 'Followed. Push notifications are not supported in this browser.';
+        } else {
+          await oneSignalInstance.Notifications.requestPermission();
+          if (oneSignalInstance.Notifications.permission) {
+            await oneSignalInstance.User.PushSubscription.optIn();
+            subscriptionId = oneSignalInstance.User.PushSubscription.id;
+            pushMessage = subscriptionId ? 'Following with notifications enabled' : 'Followed. Permission granted; push subscription is still being prepared.';
+          } else pushMessage = 'Followed. Notifications are blocked; enable them in your browser settings to receive news alerts.';
+        }
+      } catch { pushMessage = 'Followed. Push setup failed; please try again later.'; }
+    } else if (isAppleMobile() && !isHomeScreenApp()) pushMessage = 'Followed. On iPhone or iPad, use Share → Add to Home Screen, open the icon, then tap Follow to enable push.';
+    else if (!pushConfigured) pushMessage = 'You are following Naija Signal. Push alerts will be available after setup.';
+    else if (pushSetupError) pushMessage = 'Followed. Push service is not available right now.';
     setCookie(FOLLOW_COOKIE, 'true', 365);
     updateFollowUI(true, true);
-    showToast('You are now following Naija Signal');
-    // Best effort: register for new-post notifications
+    showToast(pushMessage);
     try {
       const res = await fetch(`${API_BASE}/api/follow`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ followerToken: getToken() || undefined })
+        body: JSON.stringify({ followerToken: getToken() || undefined, subscriptionId })
       });
       const data = await res.json();
       if (data.followerToken) setToken(data.followerToken);
+      refreshFollowerCount();
     } catch { /* cookie is the source of truth for the UI */ }
   } else {
     deleteCookie(FOLLOW_COOKIE);
     updateFollowUI(false);
-    showToast('Unfollowed. Cookie removed.');
+    showToast('Unfollowed. Notifications turned off.');
+    let subscriptionId = null;
     try {
+      if (oneSignalInstance) {
+        subscriptionId = oneSignalInstance.User.PushSubscription.id;
+        await oneSignalInstance.User.PushSubscription.optOut();
+      }
       await fetch(`${API_BASE}/api/unfollow`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ followerToken: getToken() })
+        body: JSON.stringify({ followerToken: getToken(), subscriptionId })
       });
+      refreshFollowerCount();
     } catch {}
   }
   followBtn.disabled = false;
 });
+
+document.getElementById('unfollowBtn').addEventListener('click', () => followBtn.click());
+document.getElementById('enablePushBtn').addEventListener('click', async () => {
+  if (!oneSignalInstance) { showToast('Push service is still starting. Please try again shortly.'); return; }
+  if (!oneSignalInstance.Notifications.isPushSupported()) {
+    showToast(isAppleMobile() && !isHomeScreenApp() ? 'Use Share → Add to Home Screen, open that icon, then enable alerts.' : 'Push notifications are not supported in this browser.');
+    return;
+  }
+  try {
+    await oneSignalInstance.Notifications.requestPermission();
+    if (!oneSignalInstance.Notifications.permission) { showToast('Notifications are blocked. Enable them in your browser settings.'); return; }
+    await oneSignalInstance.User.PushSubscription.optIn();
+    const subscriptionId = oneSignalInstance.User.PushSubscription.id;
+    if (subscriptionId && getToken()) await fetch(`${API_BASE}/api/follow`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ followerToken: getToken(), subscriptionId }) });
+    showToast(subscriptionId ? 'Notifications enabled for Naija Signal' : 'Permission granted; your push subscription is being prepared.');
+  } catch { showToast('Push setup failed. Please try again later.'); }
+});
+
+function refreshFollowerCount() {
+  fetch(`${API_BASE}/api/followers/count`).then(r => r.json()).then(data => {
+    const el = $('statFollowers');
+    if (el) el.textContent = Number(data.count || 0).toLocaleString();
+    const header = $('statFollowersHeader');
+    if (header) header.textContent = Number(data.count || 0).toLocaleString();
+  }).catch(() => {});
+}
+refreshFollowerCount();
 
 // Remember on reload
 if (isFollowing()) updateFollowUI(true, false);

@@ -80,6 +80,7 @@ function showAdmin() {
   loginScreen.classList.add('hidden');
   adminScreen.classList.remove('hidden');
   loadPosts();
+  loadPushDashboard();
 }
 
 function showLogin() {
@@ -166,7 +167,7 @@ async function loadPosts() {
       li.innerHTML = `
         <div class="post-preview">
           <strong>${escapeHtml(post.caption.substring(0, 90))}${post.caption.length > 90 ? '…' : ''}</strong>
-          <div class="meta">${escapeHtml(post.section || 'News')} · ${timeAgo(post.created_at)} · ${(post.likes || 0).toLocaleString()} likes</div>
+          <div class="meta">${escapeHtml(post.section || 'News')} · ${timeAgo(post.created_at)} · ${(post.likes || 0).toLocaleString()} likes · ${post.notify_subscribers === false ? 'push skipped' : post.push_message_id ? 'push sent' : post.push_error ? 'push failed' : 'push pending / no subscribers'}</div>
         </div>
         <button class="btn btn-danger" data-id="${post.id}">Delete</button>
       `;
@@ -189,6 +190,56 @@ async function loadPosts() {
   }
 }
 
+async function loadPushDashboard() {
+  try {
+    const headers = { Authorization: `Bearer ${getToken()}` };
+    const [statsRes, campaignsRes] = await Promise.all([
+      fetch(`${API_BASE}/api/admin/push/stats`, { headers }),
+      fetch(`${API_BASE}/api/admin/push/campaigns`, { headers })
+    ]);
+    if (statsRes.status === 401 || campaignsRes.status === 401) { clearToken(); showLogin(); return; }
+    const stats = await statsRes.json();
+    document.getElementById('pushFollowers').textContent = Number(stats.followers || 0).toLocaleString();
+    document.getElementById('pushSubscribers').textContent = Number(stats.subscribers || 0).toLocaleString();
+    document.getElementById('pushConfigNote').textContent = stats.configured ? 'OneSignal is connected. Delivery results are reported by OneSignal.' : 'Set ONESIGNAL_APP_ID and ONESIGNAL_API_KEY on the server to enable push delivery.';
+    const campaigns = await campaignsRes.json();
+    const list = document.getElementById('campaignList');
+    list.innerHTML = campaigns.length ? campaigns.map(c => {
+      const s = c.stats || {};
+      const summary = c.onesignal_message_id ? `Successful: ${s.successful ?? 'pending'} · Failed: ${s.failed ?? 'pending'} · Received: ${s.received ?? 'pending'}` : 'Delivery stats unavailable';
+      return `<li class="campaign-item"><strong>${escapeHtml(c.title)} <small>(${escapeHtml(c.type)})</small></strong><small>${escapeHtml(c.message)} · ${new Date(c.created_at).toLocaleString()}</small><small>${c.recipients} subscribers · ${summary}</small>${c.onesignal_message_id ? `<button type="button" class="btn btn-secondary refresh-metrics" data-id="${escapeHtml(c.id)}" style="margin-top:8px;padding:6px 10px;font-size:.8rem">Refresh stats</button>` : ''}</li>`;
+    }).join('') : '';
+    document.getElementById('campaignEmpty').style.display = campaigns.length ? 'none' : 'block';
+    list.querySelectorAll('.refresh-metrics').forEach(button => button.addEventListener('click', async () => {
+      button.disabled = true;
+      try { await fetch(`${API_BASE}/api/admin/push/campaigns/${encodeURIComponent(button.dataset.id)}/stats`, { headers }); await loadPushDashboard(); }
+      finally { button.disabled = false; }
+    }));
+  } catch (error) { console.error('Push dashboard load failed', error); }
+}
+
+async function sendCampaign(type) {
+  const status = document.getElementById('campaignStatus');
+  const buttons = [document.getElementById('sendCampaignBtn'), document.getElementById('sendBreakingBtn')];
+  buttons.forEach(button => button.disabled = true);
+  status.textContent = 'Sending…';
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/push/campaigns`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+      body: JSON.stringify({ title: document.getElementById('campaignTitle').value, message: document.getElementById('campaignMessage').value, url: document.getElementById('campaignUrl').value || '/', type })
+    });
+    const data = await res.json();
+    if (res.status === 401) { clearToken(); showLogin(); return; }
+    if (!res.ok) throw new Error(data.error || 'Notification send failed');
+    status.textContent = `Sent to ${data.recipients} subscribers.`;
+    await loadPushDashboard();
+  } catch (error) { status.textContent = error.message; }
+  finally { buttons.forEach(button => button.disabled = false); }
+}
+document.getElementById('sendCampaignBtn').addEventListener('click', () => sendCampaign('campaign'));
+document.getElementById('sendBreakingBtn').addEventListener('click', () => sendCampaign('breaking'));
+
 publishBtn.addEventListener('click', async () => {
   const caption = captionInput.value.trim();
   if (!caption) {
@@ -210,7 +261,8 @@ publishBtn.addEventListener('click', async () => {
       body: JSON.stringify({
         caption,
         imageUrl,
-        section: sectionInput.value
+        section: sectionInput.value,
+        notifySubscribers: document.getElementById('notifySubscribers').checked
       })
     });
 

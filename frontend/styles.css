@@ -184,7 +184,44 @@ main {
   margin-right: 6px;
 }
 
-/* Toast */
+/* Branded admin dashboard */
+:root { --accent:#0b6b34; --accent-hover:#06461f; --bg:#eef4ef; --border:#d8e5db; }
+body { position:relative; isolation:isolate; background:linear-gradient(135deg,#f5faf6 0%,#e8f2eb 55%,#f7f9f7 100%); }
+body::before { content:""; position:fixed; inset:-30px; z-index:-1; pointer-events:none; background:url("img/logo.png") center 48% / min(58vw, 680px) auto no-repeat; opacity:.12; filter:blur(13px); }
+.container { max-width:520px; margin:40px auto; padding:0 16px; }
+#adminScreen:not(.hidden) { max-width:1100px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 22px; }
+#adminScreen > .top-bar, #adminScreen > #successMsg { grid-column:1 / -1; }
+#adminScreen > .top-bar { padding:18px 22px; border:1px solid rgba(255,255,255,.85); border-radius:18px; background:rgba(255,255,255,.78); backdrop-filter:blur(14px); box-shadow:0 12px 32px rgba(9,70,34,.08); }
+#adminScreen > .top-bar h1 { color:#06461f; font-size:1.65rem !important; letter-spacing:-.04em; }
+#adminScreen > .card, #loginScreen .card { border:1px solid rgba(255,255,255,.92); border-radius:18px; background:rgba(255,255,255,.88); backdrop-filter:blur(14px); box-shadow:0 12px 34px rgba(9,70,34,.08); }
+#adminScreen > .card h2 { color:#06461f; }
+#adminScreen input[type="text"], #adminScreen input[type="password"], #adminScreen input[type="url"], #adminScreen textarea, #adminScreen select { width:100%; padding:12px 14px; border:1px solid #d8e5db; border-radius:10px; font-weight:500; font-size:.95rem; font-family:inherit; margin-bottom:16px; background:#fbfdfb; color:#18251c; }
+#adminScreen select { min-height:44px; }
+#adminScreen input:focus, #adminScreen textarea:focus, #adminScreen select:focus { outline:3px solid rgba(23,163,74,.15); border-color:#17a34a; background:#fff; }
+#adminScreen .btn { border-radius:10px; background:linear-gradient(135deg,#17a34a,#0b6b34); box-shadow:0 5px 14px rgba(11,107,52,.16); }
+#adminScreen .btn:hover { background:linear-gradient(135deg,#12833e,#06461f); transform:translateY(-1px); }
+#adminScreen .btn-secondary { color:#174e2a; border:1px solid #cfdfd2; background:#f7fbf8; box-shadow:none; }
+#adminScreen .btn-secondary:hover { background:#e8f5ec; }
+#adminScreen .top-bar .btn-secondary { color:#174e2a; background:transparent; }
+#adminScreen .push-stats { border-color:#e0ebe2; }
+#adminScreen .campaign-item { border-color:#e5eee7; }
+#loginScreen { position:relative; margin:clamp(52px,12vh,130px) auto 40px !important; }
+#loginScreen .card { padding:30px; }
+#loginScreen h1 { color:#06461f; letter-spacing:-.04em; }
+#loginScreen .btn { border-radius:10px; background:linear-gradient(135deg,#17a34a,#0b6b34); }
+@media(max-width:760px) { #adminScreen:not(.hidden) { display:block; } #adminScreen > .top-bar { align-items:flex-start; } #adminScreen > .card { padding:20px; } }
+
+/* Push notification controls */
+.check-row { display:flex; align-items:center; gap:9px; margin:14px 0 4px; font-size:.9rem; }
+.check-row input { width:auto; margin:0; accent-color:#0b6b34; }
+.push-stats { display:flex; gap:24px; padding:12px 0; border-block:1px solid #e5e5e5; font-size:.9rem; }
+.push-stats b { color:#0b6b34; margin-left:4px; }
+.campaign-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+.campaign-item { padding:12px 0; border-bottom:1px solid #eee; }
+.campaign-item:last-child { border-bottom:0; }
+.campaign-item strong, .campaign-item small { display:block; }
+.campaign-item small { color:#777; margin-top:4px; }
+
 #toast {
   position: fixed;
   bottom: 30px;

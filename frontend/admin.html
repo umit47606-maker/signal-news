@@ -49,6 +49,7 @@
 
       <label for="caption">Caption / News text</label>
       <textarea id="caption" placeholder="Write the news post here..."></textarea>
+      <label class="check-row"><input id="notifySubscribers" type="checkbox" checked /> Send a push alert to subscribers when published</label>
 
       <label>Photo (optional)</label>
       <div id="dropzone" class="dropzone" tabindex="0">
@@ -68,6 +69,26 @@
       <p class="hint">Leave empty for a green text card. Or paste any public image link. First sentence becomes the headline; start with "Politics:" or add #sports to pick the section.</p>
 
       <button class="btn" id="publishBtn">Publish Post</button>
+    </div>
+
+    <div class="card">
+      <h2 style="font-size:1.1rem;margin-bottom:12px">Push notifications</h2>
+      <div class="push-stats"><span>Followers <b id="pushFollowers">0</b></span><span>Push subscribers <b id="pushSubscribers">0</b></span></div>
+      <p id="pushConfigNote" class="hint" style="margin:8px 0 16px"></p>
+      <label for="campaignTitle">Notification title</label>
+      <input id="campaignTitle" type="text" maxlength="80" placeholder="Breaking news" />
+      <label for="campaignMessage">Message</label>
+      <textarea id="campaignMessage" maxlength="240" placeholder="Write a short update (up to 240 characters)"></textarea>
+      <label for="campaignUrl">Article link (site path)</label>
+      <input id="campaignUrl" type="text" maxlength="2048" placeholder="/#post-article-id or /" />
+      <div class="campaign-actions"><button class="btn" id="sendCampaignBtn">Send notification</button><button class="btn btn-secondary" id="sendBreakingBtn">Send breaking news</button></div>
+      <p id="campaignStatus" class="hint" role="status"></p>
+    </div>
+
+    <div class="card">
+      <h2 style="font-size:1.1rem;margin-bottom:12px">Campaign history &amp; delivery</h2>
+      <ul id="campaignList" class="post-list"></ul>
+      <p id="campaignEmpty" class="hint" style="display:none">No campaigns sent yet.</p>
     </div>
 
     <div class="card">

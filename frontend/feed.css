@@ -36,6 +36,8 @@ button { font-family: inherit; }
 .topbar-inner { display: flex; align-items: center; justify-content: space-between; padding-block: 8px; }
 .brand img { height: 52px; display: block; }
 .actions { display: flex; align-items: center; gap: 10px; }
+.follower-count { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.follower-count b { color: var(--ink); font-size: 13px; }
 
 .icon-btn { width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--line); background: #fff; cursor: pointer; display: grid; place-items: center; color: var(--ink); transition: .15s; }
 .icon-btn:hover { background: var(--mint); border-color: #bfe0c9; color: var(--green); }
@@ -64,7 +66,11 @@ button { font-family: inherit; }
 .status-bar.visible { display: block; animation: slide .3s; }
 .status-bar .wrap { padding-block: 10px; display: flex; gap: 8px; align-items: center; }
 .status-bar .wrap::before { content: "✓"; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--green-bright); color: #fff; font-size: 12px; font-weight: 800; flex: none; }
-@keyframes slide { from { opacity: 0; transform: translateY(-6px); } }
+#enablePushBtn[hidden] { display:none; }
+.status-bar .status-message { flex:1; }
+.status-action { flex:none; border:1px solid #bfe0c9; border-radius:999px; padding:6px 12px; background:#0b6b34; color:#fff; font-size:.8rem; font-weight:700; cursor:pointer; }
+.status-action.secondary { background:transparent; color:#06461f; }
+
 
 /* Layout */
 .layout { display: flex; gap: 32px; align-items: flex-start; padding-block: 24px 40px; }
@@ -185,6 +191,8 @@ footer img { height: 44px; margin-bottom: 6px; }
   .layout { padding-top: 14px; }
   .post { border-radius: 16px; }
   .follow-btn { padding: 10px 18px; }
+  .follower-count { font-size: 10px; }
+
 }
 
 .search-input input::-webkit-search-cancel-button { display: none; }

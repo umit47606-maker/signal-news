@@ -7,6 +7,9 @@
   <meta name="description" content="Na here we dey gist you the latest news, trends and updates. No long talk, just the facts." />
   <meta name="theme-color" content="#06461f" />
   <link rel="icon" href="img/signal.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/img/signal.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -27,13 +30,14 @@
         <button id="searchBtn" class="icon-btn" aria-label="Search news" title="Search (/)">
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
         </button>
+        <span class="follower-count" aria-label="Follower count"><b id="statFollowersHeader">0</b> followers</span>
         <button id="followBtn" class="follow-btn">Follow</button>
       </div>
     </div>
     <nav class="tabs" aria-label="Sections"><div class="wrap" id="tabs"></div></nav>
   </header>
 
-  <div id="statusBar" class="status-bar" role="status"><div class="wrap"></div></div>
+  <div id="statusBar" class="status-bar" role="status"><div class="wrap"><span class="status-message"></span><button type="button" id="enablePushBtn" class="status-action" hidden>Enable alerts</button><button type="button" id="unfollowBtn" class="status-action secondary">Unfollow</button></div></div>
 
   <div class="wrap layout">
     <main class="column">
@@ -52,7 +56,7 @@
         <p class="bio">Na here we dey gist you the latest news, trends and updates. No long talk, just the facts.</p>
         <div class="stats">
           <div><b id="statPosts">0</b><span>stories</span></div>
-          <div><b>5,080</b><span>followers</span></div>
+          <div><b id="statFollowers">0</b><span>followers</span></div>
         </div>
       </div>
       <div class="latest-card">
