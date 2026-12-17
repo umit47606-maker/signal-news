@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Dashboard · Naija Signal</title>
+  <link rel="icon" href="img/signal.png" />
+  <link rel="stylesheet" href="admin.css" />
+</head>
+<body>
+  <!-- LOGIN -->
+  <main id="login" class="login">
+    <form class="login-card" id="loginForm">
+      <img src="img/logo.png" alt="Naija Signal" />
+      <h1>Admin sign in</h1>
+      <p class="muted">Only the Naija Signal team can publish.</p>
+      <div id="loginError" class="msg err" role="alert" hidden></div>
+      <label for="username">Username</label>
+      <input id="username" autocomplete="username" required />
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required />
+      <button class="btn" id="loginBtn">Sign in</button>
+    </form>
+  </main>
+
+  <!-- APP -->
+  <div id="app" class="app" hidden>
+    <aside class="side">
+      <a class="side-brand" href="/"><img src="img/logo.png" alt="Naija Signal" /></a>
+      <nav id="nav">
+        <button data-tab="overview" class="on">Overview</button>
+        <button data-tab="post">New post</button>
+        <button data-tab="stories">Stories</button>
+        <button data-tab="manage">All posts</button>
+        <button data-tab="import">Import from Railway</button>
+      </nav>
+      <div class="side-foot">
+        <a href="/" target="_blank" rel="noopener">View website ↗</a>
+        <button id="logoutBtn" class="link">Log out</button>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div id="flash" class="msg ok" role="status" hidden></div>
+
+      <section id="tab-overview">
+        <h1>Overview</h1>
+        <div class="cards">
+          <button class="stat" data-go="manage"><b id="sPosts">–</b><span>Published posts</span></button>
+          <button class="stat" data-go="stories"><b id="sStories">–</b><span>Live stories (24h)</span></button>
+          <div class="stat"><b id="sFollowers">–</b><span>Followers</span></div>
+        </div>
+        <div class="row">
+          <button class="btn" data-go="post">+ New post</button>
+          <button class="btn alt" data-go="stories">+ New story</button>
+        </div>
+        <h2>Latest posts</h2>
+        <ul id="recentList" class="list"></ul>
+      </section>
+
+      <section id="tab-post" hidden>
+        <h1>New post</h1>
+        <div class="panel">
+          <label for="section">Section</label>
+          <select id="section">
+            <option>News</option><option>Politics</option><option>Entertainment</option>
+            <option>Sports</option><option>Business</option><option>Podcast</option><option>Videos</option>
+          </select>
+
+          <label for="caption">Headline and story</label>
+          <textarea id="caption" rows="7" placeholder="First line or sentence becomes the headline. Write the story below it."></textarea>
+
+          <label>Photo <small>(optional, shrunk automatically)</small></label>
+          <label class="drop" id="postDrop">
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
+            <span class="drop-hint"><b>Tap to choose a photo</b>JPG, PNG, WEBP or GIF</span>
+            <img alt="" hidden />
+            <button type="button" class="btn alt small rm" hidden>Remove</button>
+          </label>
+
+          <label for="videoUrl">Video link <small>(optional)</small></label>
+          <input id="videoUrl" type="url" placeholder="https://www.youtube.com/watch?v=…" />
+          <p class="muted">Paste a YouTube link or a direct https link ending in .mp4 or .webm. Videos play on the website without being stored on it, which keeps hosting free.</p>
+
+          <button class="btn" id="publishBtn">Publish post</button>
+        </div>
+      </section>
+
+      <section id="tab-stories" hidden>
+        <h1>Stories</h1>
+        <p class="muted">Stories appear in the profile ring on the website for 24 hours, then disappear.</p>
+        <div class="panel">
+          <label>Story photo</label>
+          <label class="drop" id="storyDrop">
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden />
+            <span class="drop-hint"><b>Tap to choose a photo</b>Portrait photos look best</span>
+            <img alt="" hidden />
+            <button type="button" class="btn alt small rm" hidden>Remove</button>
+          </label>
+          <label for="storyCaption">Caption <small>(optional, 280 characters)</small></label>
+          <input id="storyCaption" maxlength="280" />
+          <button class="btn" id="storyBtn">Post story</button>
+        </div>
+        <h2>Live now</h2>
+        <ul id="storyList" class="list"></ul>
+      </section>
+
+      <section id="tab-manage" hidden>
+        <h1>All posts</h1>
+        <ul id="postList" class="list"></ul>
+      </section>
+
+      <section id="tab-import" hidden>
+        <h1>Import from Railway</h1>
+        <p class="muted">Copies your old posts and photos to this site, with their original dates and sections. It never deletes anything, and running it twice will not create duplicates.</p>
+        <div class="panel">
+          <label for="impUrl">Old Railway website address</label>
+          <input id="impUrl" type="url" value="https://signal-news-production.up.railway.app" />
+          <label for="impFile">If the old site is down: choose a saved <b>db.json</b> <small>(optional, posts only, photos need the old site running)</small></label>
+          <input id="impFile" type="file" accept=".json,application/json" />
+          <button class="btn" id="impBtn">Start import</button>
+          <pre id="impLog" class="log" hidden></pre>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="admin.js"></script>
+</body>
+</html>

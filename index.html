@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Naija Signal · News, Trends &amp; Updates</title>
+  <meta name="description" content="Na here we dey gist you the latest news, trends and updates. No long talk, just the facts." />
+  <meta name="theme-color" content="#06461f" />
+  <link rel="icon" href="img/signal.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="feed.css" />
+</head>
+<body>
+  <div class="strip">
+    <div class="wrap">
+      <span id="today"></span>
+      <span class="strip-tag">News · Trends · Updates</span>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="/" aria-label="Naija Signal home"><img src="img/logo.png" alt="Naija Signal" /></a>
+      <div class="actions">
+        <button id="searchBtn" class="icon-btn" aria-label="Search news" title="Search (/)">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+        </button>
+        <button id="followBtn" class="follow-btn">Follow</button>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="Sections"><div class="wrap" id="tabs"></div></nav>
+  </header>
+
+  <div id="statusBar" class="status-bar" role="status"><div class="wrap"></div></div>
+
+  <div class="wrap layout">
+    <main class="column">
+      <div id="filterNote" class="filter-note"></div>
+      <div id="feed">
+        <div class="skeleton"></div>
+        <div class="skeleton"></div>
+      </div>
+      <div id="sentinel"></div>
+    </main>
+
+    <aside class="side">
+      <div class="profile-card">
+        <button class="ring none" id="ring" aria-label="View Naija Signal stories"><img src="img/logo.png" alt="" /></button>
+        <h2>Naija Signal <span class="tick" title="Verified"></span></h2>
+        <p class="bio">Na here we dey gist you the latest news, trends and updates. No long talk, just the facts.</p>
+        <div class="stats">
+          <button class="stat" id="statStories"><b id="storyCount">0</b><span>Stories</span></button>
+          <button class="stat" id="statPostsBtn"><b id="statPosts">0</b><span>Posts</span></button>
+          <button class="stat" id="statFollowersBtn"><b id="statFollowers">0</b><span>Followers</span></button>
+        </div>
+      </div>
+      <div class="latest-card">
+        <h3>Latest headlines</h3>
+        <ol id="latestList"></ol>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Search overlay -->
+  <div id="search" class="search" hidden>
+    <div class="search-box" role="dialog" aria-label="Search news">
+      <div class="search-input">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+        <input id="searchInput" type="search" placeholder="Search all Naija Signal stories" autocomplete="off" />
+        <button id="searchClose" class="esc">Esc</button>
+      </div>
+      <div id="searchResults" class="search-results"></div>
+    </div>
+  </div>
+
+  <!-- Story viewer -->
+  <div id="story" class="overlay story" hidden>
+    <div class="story-box" role="dialog" aria-label="Naija Signal stories">
+      <div id="storyBars" class="bars"></div>
+      <div class="story-top"><img src="img/logo-small.png" alt="" /><b>naijasignal</b><small id="storyTime"></small>
+        <button id="storyClose" class="x" aria-label="Close stories">&times;</button></div>
+      <img id="storyImg" class="story-img" alt="" />
+      <p id="storyCap" class="story-cap"></p>
+      <button id="storyPrev" class="tap prev" aria-label="Previous story"></button>
+      <button id="storyNext" class="tap next" aria-label="Next story"></button>
+    </div>
+  </div>
+
+  <!-- Full story reader -->
+  <div id="reader" class="overlay reader" hidden>
+    <article class="reader-box" role="dialog" aria-label="Story">
+      <button id="readerClose" class="x dark" aria-label="Close">&times;</button>
+      <div id="readerBody"></div>
+    </article>
+  </div>
+
+  <div id="toast"></div>
+  <footer>
+    <img src="img/logo.png" alt="Naija Signal" />
+    <nav id="footNav" class="foot-nav" aria-label="Sections"></nav>
+    <p>© Naija Signal · News · Trends · Updates</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

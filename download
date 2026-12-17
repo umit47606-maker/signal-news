@@ -1,0 +1,6 @@
+node_modules/
+backend/data/
+
+# Cloudflare local dev and secrets
+.dev.vars
+.wrangler/

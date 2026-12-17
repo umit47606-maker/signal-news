@@ -1,0 +1,38 @@
+-- Naija Signal D1 schema. Run once:
+--   npx wrangler d1 execute signal-news-db --remote --file=backend/schema.sql
+CREATE TABLE IF NOT EXISTS posts (
+  id TEXT PRIMARY KEY,
+  caption TEXT NOT NULL,
+  image_url TEXT,
+  video_url TEXT,
+  section TEXT,
+  likes INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_posts_created ON posts (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS images (
+  id TEXT PRIMARY KEY,
+  mime TEXT NOT NULL,
+  data BLOB NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS followers (
+  follower_token TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  ip TEXT PRIMARY KEY,
+  fails INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS stories (
+  id TEXT PRIMARY KEY,
+  image_url TEXT NOT NULL,
+  caption TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_stories_created ON stories (created_at);
