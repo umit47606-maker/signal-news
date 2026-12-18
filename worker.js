@@ -157,7 +157,7 @@ async function getPosts(env) {
   const { results } = await env.DB.prepare(
     'SELECT id, caption, image_url, video_url, section, likes, created_at FROM posts ORDER BY created_at DESC'
   ).all();
-  return json(results);
+  return json(results.map(r => ({ ...r, url: postPath(r) })));
 }
 
 async function createPost(request, env) {
@@ -184,7 +184,7 @@ async function createPost(request, env) {
     const head = lines[0].replace(/^(news|politics|business|sports|entertainment|podcast|videos)\s*:\s*/i, '');
     const r = await sendPush(env, new URL(request.url).origin, {
       title: body.notifyTitle || head, message: body.notifyMessage || lines.slice(1).join(' ') || 'Tap to read the full story',
-      path: '/#post-' + post.id, postId: post.id, kind: 'article'
+      path: postPath(post), postId: post.id, kind: 'article'
     });
     push = r.ok ? { sent: true, recipients: r.recipients } : { sent: false, error: r.error };
   }
@@ -227,7 +227,7 @@ async function sendPush(env, origin, { title, message, path, postId, kind }) {
   try {
     const res = await fetch(PUSH_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Key ${env.ONESIGNAL_API_KEY}` },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: (/^os_v2_/.test(env.ONESIGNAL_API_KEY.trim()) ? "Key " : "Basic ") + env.ONESIGNAL_API_KEY.trim() },
       body: JSON.stringify({
         app_id: env.ONESIGNAL_APP_ID, target_channel: 'push', included_segments: ['Subscribed Users'],
         headings: { en: title }, contents: { en: message }, url, idempotency_key: id
@@ -237,7 +237,7 @@ async function sendPush(env, origin, { title, message, path, postId, kind }) {
     if (!res.ok || (data.errors && !data.id)) {
       const why = JSON.stringify(data.errors || data).slice(0, 200);
       await finish('failed', why);
-      return { ok: false, status: 502, error: 'OneSignal refused the alert: ' + why };
+      return { ok: false, status: 502, error: (res.status === 401 || res.status === 403 ? 'OneSignal rejected the API key. Re-copy the REST API Key into the ONESIGNAL_API_KEY secret. ' : 'OneSignal refused the alert: ') + why };
     }
     await finish('sent', null, data.id, Number.isFinite(data.recipients) ? data.recipients : null);
     return { ok: true, id, recipients: data.recipients ?? null };
@@ -340,6 +340,120 @@ async function followStatus(url, env) {
   return json({ following: !!row });
 }
 
+// ---------- Article pages, sitemap and robots (server-rendered so Google and WhatsApp can read them) ----------
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function parseArticle(post) {
+  let text = String(post.caption || '').trim().replace(/\s*#[\p{L}\d_]+/gu, '').trim();
+  let section = SECTIONS.includes(post.section) ? post.section : null;
+  const prefix = text.match(/^(?:naija signal\s+)?(news|business|politics|podcast|videos|sports|entertainment|trends|updates|features)\s*[:\-–—]\s*/i);
+  if (prefix) {
+    if (!section) section = SECTIONS.find(x => x.toLowerCase() === prefix[1].toLowerCase()) || null;
+    text = text.slice(prefix[0].length);
+  }
+  let head, rest;
+  const nl = text.indexOf('\n');
+  const sentence = text.match(/^([\s\S]{8,140}?[.!?])(?:\s+|$)/);
+  if (nl > 0 && nl <= 140) { head = text.slice(0, nl); rest = text.slice(nl + 1); }
+  else if (sentence) { head = sentence[1]; rest = text.slice(sentence[0].length); }
+  else if (text.length <= 140) { head = text; rest = ''; }
+  else { const cut = text.lastIndexOf(' ', 110); head = text.slice(0, cut > 40 ? cut : 110) + '…'; rest = text.slice(head.length - 1).trim(); }
+  return { head: head.trim().replace(/[.]$/, ''), rest: rest.trim(), section: section || 'News' };
+}
+const slugify = t => t.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70).replace(/-+$/, '');
+const postPath = post => `/s/${slugify(parseArticle(post).head) || 'story'}-${String(post.id).slice(0, 8)}`;
+const absUrl = (origin, u) => (u && u.startsWith('/') ? origin + u : u);
+function youtubeId(u) {
+  try {
+    const x = new URL(u), h = x.hostname.replace(/^www\./, '');
+    if (h === 'youtu.be') return x.pathname.slice(1).split('/')[0];
+    if (h.endsWith('youtube.com')) return x.searchParams.get('v') || (x.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{6,})/) || [])[1] || null;
+  } catch { /* not a URL */ }
+  return null;
+}
+const htmlResponse = (body, status = 200, cache = 'public, max-age=60, s-maxage=300') =>
+  new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': cache } });
+
+const PAGE_CSS = `*{box-sizing:border-box}body{margin:0;font:17px/1.7 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17211b;background:#f3f6f4}
+a{color:#0b6b34}.top{background:#fff;border-bottom:1px solid #e1e8e3;padding:10px 16px}.top a{display:inline-flex;align-items:center;gap:10px;text-decoration:none;font-weight:800;color:#06461f}
+.top img{height:40px}main{max-width:720px;margin:0 auto;padding:20px 16px 60px}.crumbs{font-size:13px;color:#5f6d65;margin-bottom:10px}.crumbs a{color:#5f6d65}
+h1{font-size:clamp(26px,6vw,38px);line-height:1.15;margin:6px 0 10px}.meta{color:#5f6d65;font-size:14px;margin-bottom:16px}
+.media img,.media video,.media iframe{width:100%;border:0;border-radius:14px;display:block;margin:0 0 20px;background:#000}.media iframe{aspect-ratio:16/9}
+article p{margin:0 0 16px}.share{display:flex;flex-wrap:wrap;gap:8px;margin:26px 0;padding-top:18px;border-top:1px solid #e1e8e3}
+.share a,.share button{font:700 14px Inter,system-ui,sans-serif;padding:10px 16px;border-radius:999px;border:1px solid #0b6b34;background:#fff;color:#0b6b34;text-decoration:none;cursor:pointer}
+.share a.wa{background:#0b6b34;color:#fff}h2{font-size:18px;margin:34px 0 10px}.rel{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.rel a{display:block;background:#fff;border:1px solid #e1e8e3;border-radius:12px;padding:12px 14px;text-decoration:none;color:#17211b;font-weight:700}
+.rel small{display:block;color:#5f6d65;font-weight:400}footer{text-align:center;color:#5f6d65;font-size:13px;padding:20px}`;
+
+function notFoundPage(origin) {
+  return htmlResponse(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Story not found · Naija Signal</title><style>${PAGE_CSS}</style></head><body><div class="top"><a href="/"><img src="/img/logo-small.png" alt="">Naija Signal</a></div><main><h1>We could not find that story</h1><p>It may have been removed or the link may be wrong.</p><p><a href="/">Go to the Naija Signal homepage</a></p></main></body></html>`, 404, 'no-store');
+}
+
+async function articlePage(pathname, env, origin) {
+  const m = pathname.match(/^\/s\/(?:.*-)?([0-9a-f]{8})$/);
+  if (!m) return notFoundPage(origin);
+  const post = await env.DB.prepare('SELECT id, caption, image_url, video_url, section, created_at FROM posts WHERE substr(id, 1, 8) = ?').bind(m[1]).first();
+  if (!post) return notFoundPage(origin);
+  if (pathname !== postPath(post)) return Response.redirect(origin + postPath(post), 301);
+
+  const a = parseArticle(post);
+  const canonical = origin + postPath(post);
+  const image = absUrl(origin, post.image_url) || origin + '/img/logo.png';
+  const desc = (a.rest || a.head).replace(/\s+/g, ' ').slice(0, 160);
+  const iso = new Date(post.created_at).toISOString();
+  const dateLabel = new Date(post.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' });
+
+  const { results: more } = await env.DB.prepare('SELECT id, caption, section, created_at FROM posts WHERE id != ? ORDER BY created_at DESC LIMIT 30').bind(post.id).all();
+  const same = more.filter(r => parseArticle(r).section === a.section);
+  const related = [...same, ...more.filter(r => !same.includes(r))].slice(0, 4);
+
+  let media = '';
+  const yt = post.video_url && youtubeId(post.video_url);
+  if (yt && /^[\w-]{6,}$/.test(yt)) media = `<div class="media"><iframe src="https://www.youtube-nocookie.com/embed/${yt}" title="${esc(a.head)}" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+  else if (post.video_url) media = `<div class="media"><video controls preload="none" playsinline poster="${esc(image)}" src="${esc(post.video_url)}"></video></div>`;
+  else if (post.image_url) media = `<div class="media"><img src="${esc(post.image_url)}" alt="${esc(a.head)}" width="720" height="480" fetchpriority="high"></div>`;
+
+  const body = a.rest.split(/\n+/).map(x => x.trim()).filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('');
+  const ld = JSON.stringify({
+    '@context': 'https://schema.org', '@type': 'NewsArticle', headline: a.head.slice(0, 110), description: desc,
+    image: [image], datePublished: iso, dateModified: iso, mainEntityOfPage: canonical, articleSection: a.section,
+    author: { '@type': 'Organization', name: 'Naija Signal' },
+    publisher: { '@type': 'Organization', name: 'Naija Signal', logo: { '@type': 'ImageObject', url: origin + '/img/logo.png' } }
+  }).replace(/</g, '\\u003c');
+  const shareText = encodeURIComponent(`${a.head} ${canonical}`);
+
+  return htmlResponse(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(a.head)} · Naija Signal</title>
+<meta name="description" content="${esc(desc)}">
+<link rel="canonical" href="${esc(canonical)}">
+<meta property="og:type" content="article"><meta property="og:site_name" content="Naija Signal">
+<meta property="og:title" content="${esc(a.head)}"><meta property="og:description" content="${esc(desc)}">
+<meta property="og:url" content="${esc(canonical)}"><meta property="og:image" content="${esc(image)}">
+<meta property="article:published_time" content="${iso}"><meta property="article:section" content="${esc(a.section)}">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(a.head)}"><meta name="twitter:image" content="${esc(image)}">
+<link rel="icon" href="/img/signal.png"><style>${PAGE_CSS}</style>
+<script type="application/ld+json">${ld}</script></head>
+<body><div class="top"><a href="/"><img src="/img/logo-small.png" alt="" width="40" height="40">Naija Signal</a></div>
+<main><div class="crumbs"><a href="/">Home</a> › <a href="/?section=${encodeURIComponent(a.section)}">${esc(a.section)}</a></div>
+<article><h1>${esc(a.head)}</h1><div class="meta">${esc(a.section)} · <time datetime="${iso}">${dateLabel}</time> · Naija Signal</div>
+${media}${body}</article>
+<div class="share"><a class="wa" href="https://wa.me/?text=${shareText}" rel="noopener">Share on WhatsApp</a>
+<a href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(canonical)}" rel="noopener">Facebook</a>
+<a href="https://twitter.com/intent/tweet?text=${shareText}" rel="noopener">X</a>
+<button type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(canonical)}').then(()=>{this.textContent='Link copied'})">Copy link</button></div>
+${related.length ? `<h2>More from Naija Signal</h2><ul class="rel">${related.map(r => { const ra = parseArticle(r); return `<li><a href="${esc(postPath(r))}">${esc(ra.head)}<small>${esc(ra.section)}</small></a></li>`; }).join('')}</ul>` : ''}
+</main><footer>© Naija Signal · Your Nation. Your Stories. Your Signal. · <a href="/">Home</a></footer></body></html>`);
+}
+
+async function sitemap(env, origin) {
+  const { results } = await env.DB.prepare('SELECT id, caption, section, created_at FROM posts ORDER BY created_at DESC LIMIT 1000').all();
+  const urls = [`<url><loc>${origin}/</loc></url>`, ...results.map(r => `<url><loc>${esc(origin + postPath(r))}</loc><lastmod>${new Date(r.created_at).toISOString()}</lastmod></url>`)];
+  return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`,
+    { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+}
+const robots = origin => new Response(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+
 // ---------- Health ----------
 async function health(env) {
   const p = await env.DB.prepare('SELECT COUNT(*) AS n FROM posts').first();
@@ -387,6 +501,9 @@ export default {
     try {
       if (url.pathname.startsWith('/api/')) return await handleApi(request, env, url);
       if (url.pathname.startsWith('/uploads/')) return await serveImage(url.pathname, env);
+      if (request.method === 'GET' && url.pathname.startsWith('/s/')) return await articlePage(url.pathname, env, url.origin);
+      if (request.method === 'GET' && url.pathname === '/sitemap.xml') return await sitemap(env, url.origin);
+      if (request.method === 'GET' && url.pathname === '/robots.txt') return robots(url.origin);
       if (url.pathname === '/admin') {
         return env.ASSETS.fetch(new Request(new URL('/admin.html', url), request));
       }

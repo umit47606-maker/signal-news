@@ -223,7 +223,7 @@ const likesLabel = (post, liked) => {
   return n ? `${n.toLocaleString()} ${n === 1 ? 'like' : 'likes'}` : 'Be the first to like';
 };
 async function sharePost(post) {
-  const data = { title: post.p.head, text: post.p.head, url: location.origin + '/#post-' + post.id };
+  const data = { title: post.p.head, text: post.p.head, url: location.origin + (post.url || '/#post-' + post.id) };
   try {
     if (navigator.share) await navigator.share(data);
     else { await navigator.clipboard.writeText(data.url); showToast('Link copied'); }
@@ -546,7 +546,7 @@ function openReader(id) {
     <div class="r-meta">${timeAgo(post.created_at)} · Naija Signal</div>
     ${media}
     ${rest ? `<div class="r-text">${escapeHtml(rest)}</div>` : ''}
-    <div class="r-actions"><button class="btn-solid" id="readerShare">Share this story</button><button class="btn-ghost" id="readerBack">Back to feed</button></div>`;
+    <div class="r-actions"><button class="btn-solid" id="readerShare">Share this story</button><a class="btn-ghost" href="${escapeHtml(post.url || '#')}" style="text-decoration:none">Open article page</a><button class="btn-ghost" id="readerBack">Back to feed</button></div>`;
   $('readerShare').onclick = () => sharePost(post);
   $('readerBack').onclick = closeReader;
   reader.hidden = false;
@@ -633,3 +633,6 @@ $('footNav').innerHTML = ['Home', ...SECTIONS].map(n => `<button class="kick-lin
   + '<button id="toTop">Back to top ↑</button>';
 $('toTop').onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 loadStories();
+
+// Links such as /?section=Politics (used by article pages) open that section
+{ const wanted = new URLSearchParams(location.search).get('section'); if (wanted && SECTIONS.includes(wanted)) setSection(wanted); }

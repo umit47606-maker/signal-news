@@ -16,7 +16,7 @@ cat > wrangler.jsonc <<'JSON'
     "binding": "ASSETS",
     "html_handling": "none",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/uploads/*", "/admin"]
+    "run_worker_first": ["/api/*", "/uploads/*", "/admin", "/s/*", "/sitemap.xml", "/robots.txt"]
   },
   "d1_databases": [{ "binding": "DB", "database_name": "signal-news-db", "database_id": "e44f56f7-df2a-459b-bd9b-059ae2f78431" }]
 }

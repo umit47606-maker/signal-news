@@ -1,5 +1,5 @@
 # Naija Signal: Master Progress
-Last updated: 18 Dec 2026
+Last updated: 18 Dec 2026 (evening)
 
 ## Current status
 Live at https://signal-news.naiijasignal.workers.dev (Cloudflare Worker + D1 database, free plan). Old Railway site is no longer used (its old posts were not moved, by decision).
@@ -11,12 +11,18 @@ Live at https://signal-news.naiijasignal.workers.dev (Cloudflare Worker + D1 dat
 - Photos stored in D1 (shrunk to under 500 KB in the browser).
 - Push notifications (built, tested with a simulated OneSignal): follow asks for permission only when Follow is pressed; admin can send an alert when publishing (off by default), send manual alerts, and see history; duplicate alerts blocked.
 
+## Completed in the latest session (built and tested in a sandbox; live check pending)
+- Article pages: every story has its own link /s/<headline-words>-<id> with title, description, share-preview image (Open Graph), NewsArticle data for Google, breadcrumbs, related stories, WhatsApp/Facebook/X/copy-link sharing. Wrong-slug links redirect to the correct one.
+- /sitemap.xml and /robots.txt (admin and API blocked from search engines).
+- Push alerts now link to the article page. Site share buttons use the article page.
+- Push key handling: supports both OneSignal key styles and trims spaces.
+
 ## Being finished now
-- Push notifications need ONE secret to go live: ONESIGNAL_API_KEY (OneSignal > Settings > Keys & IDs > REST API Key), added in Cloudflare > signal-news > Settings > Variables and Secrets. Until then the admin shows a "not connected" warning.
-- Phase 2 files must be uploaded to GitHub, then the build command is switched to `sh build.sh`.
+- Push delivery is NOT yet proven: the two test sends on 18 Dec failed with "Access denied" (OneSignal rejected the key). A retest after the header fix has not been recorded. If it still fails, re-copy the REST API Key into the ONESIGNAL_API_KEY secret.
+- The Cloudflare build command currently contains a temporary one-line patch (sed) for the key header, then `sh build.sh`. Once the new worker.js is in GitHub, set the command to exactly: sh build.sh
 
 ## Not started
-Article drafts/scheduling, roles (Super Admin, Editor, ...), ad portal, cookie consent and analytics, Signal Explainer / Check / Radar / AI / Accountability / Live, citizen reports, per-visitor personalised home feed, article pages with SEO URLs, sitemap, newsletter.
+Drafts/scheduling/editing, roles (Super Admin, Editor, ...), ad portal, cookie consent and analytics, Signal Explainer / Check / Radar / AI / Accountability / Live, citizen reports, per-visitor personalised home feed, newsletter, tags and author pages.
 
 ## Known issues and risks
 - Only one admin account (no roles yet). No two-factor sign-in yet. Admin secrets are shared in chat history once: rotate the password after launch.
@@ -25,16 +31,16 @@ Article drafts/scheduling, roles (Super Admin, Editor, ...), ad portal, cookie c
 - Deployment quirks: see NAIJA_SIGNAL_DEPLOYMENT_GUIDE.md.
 
 ## Files changed in the latest session
-worker.js, app.js, admin.html, admin.js, admin.css, OneSignalSDKWorker.js, schema.sql, build.sh
+worker.js, app.js, build.sh (article pages, sitemap, robots; run_worker_first now includes /s/*, /sitemap.xml, /robots.txt)
 
 ## Tests performed
-Worker: 30 automated checks against a SQLite copy of the schema (login, posts, stories, uploads, import, push, duplicates, failures). Browser: site and admin click-through with a mock API. Not yet tested: real push delivery on a phone, anything on the live Cloudflare site beyond the owner's own checks.
+Worker: 43 automated checks against a SQLite copy of the schema (login, posts, stories, uploads, import, push, duplicates, failures, article pages, sitemap, robots, HTML escaping). Browser: site and admin click-through with a mock API. Not yet tested: real push delivery on a phone, anything on the live Cloudflare site beyond the owner's own checks.
 
 ## Exact next task
-1. Owner uploads this folder's files to the GitHub repo top level, adds ONESIGNAL_API_KEY secret.
-2. Switch Cloudflare build command to `sh build.sh`, rebuild.
-3. Test: Follow on a phone, publish a post with "send notification" ticked, confirm the alert arrives.
-4. Then Phase 3 (Trust): article pages + drafts, Signal Check, corrections.
+1. Owner uploads worker.js, app.js, build.sh (top level of the GitHub repo). Then set the build command to `sh build.sh` and rebuild.
+2. Check live: open a story's /s/ link, /sitemap.xml, /robots.txt; paste a story link into WhatsApp and confirm the preview.
+3. Retest push (admin > Notifications > send test) and on a phone press Follow.
+4. Next build: drafts, scheduled posts, editing and unpublishing, pin/breaking/featured, corrections.
 
 ## Resuming without starting over
 Read this file and NAIJA_SIGNAL_DEPLOYMENT_GUIDE.md, inspect the repo, continue at "Exact next task".
