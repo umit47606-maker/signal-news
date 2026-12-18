@@ -236,7 +236,7 @@ function renderPost(post, i) {
   const liked = store.get('ns_liked').includes(post.id);
   const saved = store.get('ns_saved').includes(post.id);
   const fresh = Date.now() - post.created_at < 6 * 3600 * 1000;
-  const kicker = `<div class="kicker">${fresh ? '<span class="pill">Latest</span>' : ''}<button class="kick-link" data-section="${escapeHtml(section)}">${escapeHtml(section)}</button></div>`;
+  const kicker = `<div class="kicker">${post.breaking ? '<span class="pill brk">Breaking</span>' : fresh ? '<span class="pill">Latest</span>' : ''}${post.pinned ? '<span class="pill pin">Pinned</span>' : ''}<button class="kick-link" data-section="${escapeHtml(section)}">${escapeHtml(section)}</button></div>`;
 
   let media, body = '';
   if (post.video_url || post.image_url) {
@@ -384,7 +384,7 @@ async function loadFeed() {
     const res = await fetch(`${API_BASE}/api/posts`);
     if (!res.ok) throw new Error('Failed to load posts');
     const posts = await res.json();
-    allPosts = posts.sort((a, b) => b.created_at - a.created_at).map(p => ({ ...p, p: parsePost(p) }));
+    allPosts = posts.sort((a, b) => (b.pinned || 0) - (a.pinned || 0) || b.created_at - a.created_at).map(p => ({ ...p, p: parsePost(p) }));
     $('statPosts').textContent = allPosts.length.toLocaleString();
     renderTabs();
     renderLatest();

@@ -6,6 +6,11 @@ CREATE TABLE IF NOT EXISTS posts (
   image_url TEXT,
   video_url TEXT,
   section TEXT,
+  status TEXT,
+  publish_at INTEGER,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  breaking INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER,
   likes INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );

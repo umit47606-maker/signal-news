@@ -86,8 +86,9 @@ async function prepImage(file) {
 function picker(id) {
   const box = $(id), input = box.querySelector('input'), img = box.querySelector('img'),
         hint = box.querySelector('.drop-hint'), rm = box.querySelector('.rm');
-  const p = { file: null,
-    clear() { if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src); p.file = null; input.value = '';
+  const p = { file: null, preset: null,
+    show(url) { p.preset = url; img.src = url; img.hidden = rm.hidden = false; hint.hidden = true; },
+    clear() { if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src); p.file = null; p.preset = null; input.value = '';
       img.hidden = rm.hidden = true; hint.hidden = false; img.removeAttribute('src'); } };
   input.onchange = async () => {
     const f = input.files[0]; if (!f) return;
@@ -106,16 +107,30 @@ async function upload(file) {
 }
 
 // ---------- Posts ----------
-function postRow(p, withView) {
+let editingId = null, postsCache = [];
+const STATUS_LABEL = { published: 'Live', draft: 'Draft', scheduled: 'Scheduled', archived: 'Archived' };
+const putJson = (path, body) => api(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+function toLocalInput(ms) { const d = new Date(ms - new Date().getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); }
+
+function postRow(p) {
   const li = document.createElement('li'); li.className = 'item';
-  const sec = p.section || 'News';
+  const sec = p.section || 'News', status = p.status || 'published';
   const thumb = p.image_url ? `style="background-image:url('${esc(p.image_url).replace(/'/g, '%27')}')"` : '';
+  const when = status === 'scheduled' ? `goes live ${new Date(p.publish_at).toLocaleString()}` : ago(p.created_at);
   li.innerHTML = `<div class="th" ${thumb}>${p.image_url ? '' : p.video_url ? '▶' : '📰'}</div>
     <div class="tx"><b>${esc((p.caption || '').split('\n')[0].slice(0, 90))}</b>
-    <span>${esc(sec)}${p.video_url ? ' · video' : ''} · ${ago(p.created_at)}</span></div>
-    <div class="acts">${withView ? `<a class="btn alt small" href="/#post-${esc(p.id)}" target="_blank" rel="noopener">View</a>` : ''}
-    <button class="btn danger small">Delete</button></div>`;
-  li.querySelector('.danger').onclick = async () => {
+    <span><span class="tag ${status === 'published' ? '' : 'bad'}">${STATUS_LABEL[status] || status}</span>${p.breaking ? ' <span class="tag bad">Breaking</span>' : ''}${p.pinned ? ' <span class="tag">Pinned</span>' : ''}
+    ${esc(sec)}${p.video_url ? ' · video' : ''} · ${when}</span></div>
+    <div class="acts"><button class="btn alt small" data-a="edit">Edit</button>
+    <button class="btn alt small" data-a="toggle">${status === 'published' ? 'Unpublish' : 'Publish'}</button>
+    <button class="btn danger small" data-a="del">Delete</button></div>`;
+  li.querySelector('[data-a="edit"]').onclick = () => startEdit(p);
+  li.querySelector('[data-a="toggle"]').onclick = async () => {
+    try { await putJson('/api/posts/' + p.id, { status: status === 'published' ? 'draft' : 'published' }); flash(status === 'published' ? 'Unpublished. It is now a draft.' : 'Published.'); loadPosts(); }
+    catch (e) { flash(e.message, true); }
+  };
+  li.querySelector('[data-a="del"]').onclick = async () => {
     if (!confirm('Delete this post permanently?')) return;
     try { await api('/api/posts/' + p.id, { method: 'DELETE' }); flash('Post deleted'); loadPosts(); } catch (e) { flash(e.message, true); }
   };
@@ -123,31 +138,73 @@ function postRow(p, withView) {
 }
 async function loadPosts() {
   try {
-    const posts = await (await fetch('/api/posts')).json();
-    $('sPosts').textContent = posts.length;
-    const fill = (el, list) => { el.innerHTML = ''; list.length ? list.forEach(p => el.appendChild(postRow(p, true))) : (el.innerHTML = '<li class="muted">No posts yet.</li>'); };
-    fill($('recentList'), posts.slice(0, 5)); fill($('postList'), posts);
-  } catch { flash('Could not load posts', true); }
+    postsCache = await api('/api/admin/posts');
+    $('sPosts').textContent = postsCache.filter(p => p.status === 'published').length;
+    const fill = (el, list) => { el.innerHTML = ''; list.length ? list.forEach(p => el.appendChild(postRow(p))) : (el.innerHTML = '<li class="muted">No posts yet.</li>'); };
+    fill($('recentList'), postsCache.slice(0, 5)); fill($('postList'), postsCache);
+  } catch (e) { flash(e.message || 'Could not load posts', true); }
 }
 async function loadFollowers() {
   try { $('sFollowers').textContent = (await (await fetch('/api/health')).json()).followers; } catch {}
 }
 
+function syncPostForm() {
+  const st = $('status').value;
+  $('schedBox').hidden = st !== 'scheduled';
+  $('notifyRow').hidden = st !== 'published';
+  if (st !== 'published') { $('notify').checked = false; $('notifyBox').hidden = true; }
+  $('publishBtn').textContent = editingId ? 'Save changes' : st === 'draft' ? 'Save draft' : st === 'scheduled' ? 'Schedule post' : st === 'archived' ? 'Archive post' : 'Publish post';
+}
+$('status').onchange = syncPostForm;
+
+function resetPostForm() {
+  editingId = null; postPhoto.clear();
+  ['caption', 'videoUrl', 'notifyTitle', 'notifyMsg', 'publishAt'].forEach(id => ($(id).value = ''));
+  $('status').value = 'published'; $('section').value = 'News';
+  ['notify', 'breaking', 'pinned'].forEach(id => ($(id).checked = false));
+  $('notifyBox').hidden = true; $('editBanner').hidden = true; $('postTitle').textContent = 'New post';
+  syncPostForm();
+}
+function startEdit(p) {
+  resetPostForm();
+  editingId = p.id;
+  $('caption').value = p.caption; $('section').value = p.section || 'News'; $('videoUrl').value = p.video_url || '';
+  $('status').value = p.status || 'published';
+  if (p.status === 'scheduled' && p.publish_at) $('publishAt').value = toLocalInput(p.publish_at);
+  $('breaking').checked = !!p.breaking; $('pinned').checked = !!p.pinned;
+  if (p.image_url) postPhoto.show(p.image_url);
+  $('editTitle').textContent = (p.caption || '').split('\n')[0].slice(0, 60);
+  $('editBanner').hidden = false; $('postTitle').textContent = 'Edit post';
+  syncPostForm(); go('post');
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-go="post"]') && editingId) resetPostForm(); });
+$('cancelEdit').onclick = () => { resetPostForm(); go('manage'); };
+document.querySelector('#nav [data-tab="post"]').addEventListener('click', () => { if (editingId) resetPostForm(); });
+
 $('publishBtn').onclick = async () => {
   const caption = $('caption').value.trim();
   if (!caption) return flash('Please write the story first.', true);
-  const btn = $('publishBtn'); btn.disabled = true; btn.textContent = 'Publishing…';
+  const status = $('status').value;
+  let publishAt = null;
+  if (status === 'scheduled') {
+    publishAt = new Date($('publishAt').value).getTime();
+    if (!Number.isFinite(publishAt)) return flash('Choose the date and time to publish.', true);
+  }
+  const wasEditing = !!editingId;
+  const btn = $('publishBtn'); btn.disabled = true; btn.textContent = 'Saving…';
   try {
-    const imageUrl = postPhoto.file ? await upload(postPhoto.file) : null;
-    const notify = $('notify').checked;
-    const out = await postJson('/api/posts', { caption, imageUrl, videoUrl: $('videoUrl').value.trim() || null, section: $('section').value,
-      notify, notifyTitle: $('notifyTitle').value.trim(), notifyMessage: $('notifyMsg').value.trim() });
-    $('caption').value = ''; $('videoUrl').value = ''; postPhoto.clear();
-    $('notify').checked = false; $('notifyBox').hidden = true; $('notifyTitle').value = ''; $('notifyMsg').value = '';
-    const note = !notify ? '' : out.push?.sent ? ' Notification sent.' : ' Published, but the notification was not sent: ' + (out.push?.error || 'unknown error');
-    flash('Published. It is live on the website.' + note, notify && !out.push?.sent); go('overview');
+    const body = { caption, section: $('section').value, videoUrl: $('videoUrl').value.trim() || null, status, publishAt,
+      breaking: $('breaking').checked, pinned: $('pinned').checked,
+      notify: $('notify').checked, notifyTitle: $('notifyTitle').value.trim(), notifyMessage: $('notifyMsg').value.trim() };
+    if (postPhoto.file) body.imageUrl = await upload(postPhoto.file);
+    else if (editingId) body.imageUrl = postPhoto.preset || null;
+    const out = editingId ? await putJson('/api/posts/' + editingId, body) : await postJson('/api/posts', body);
+    const note = !body.notify ? '' : out.push?.sent ? ' Notification sent.' : ' The notification was not sent: ' + (out.push?.error || 'unknown error');
+    const said = { published: 'Published. It is live on the website.', draft: 'Saved as a draft. It is not public.', scheduled: 'Scheduled. It will appear automatically.', archived: 'Archived. It is hidden from the site.' }[status];
+    resetPostForm();
+    flash((wasEditing ? 'Changes saved.' : said) + note, body.notify && !out.push?.sent); go(wasEditing ? 'manage' : 'overview');
   } catch (e) { flash(e.message, true); }
-  finally { btn.disabled = false; btn.textContent = 'Publish post'; }
+  finally { btn.disabled = false; syncPostForm(); }
 };
 
 // ---------- Stories ----------

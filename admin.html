@@ -61,7 +61,8 @@
       </section>
 
       <section id="tab-post" hidden>
-        <h1>New post</h1>
+        <h1 id="postTitle">New post</h1>
+        <div id="editBanner" class="msg ok" hidden>Editing: <b id="editTitle"></b> <button type="button" class="btn alt small" id="cancelEdit">Cancel editing</button></div>
         <div class="panel">
           <label for="section">Section</label>
           <select id="section">
@@ -84,7 +85,20 @@
           <input id="videoUrl" type="url" placeholder="https://www.youtube.com/watch?v=…" />
           <p class="muted">Paste a YouTube link or a direct https link ending in .mp4 or .webm. Videos play on the website without being stored on it, which keeps hosting free.</p>
 
-          <label class="check"><input type="checkbox" id="notify" /> Send a push notification to followers when I publish</label>
+          <label for="status">When to publish</label>
+          <select id="status">
+            <option value="published">Publish now</option>
+            <option value="draft">Save as draft (not public)</option>
+            <option value="scheduled">Schedule for later</option>
+            <option value="archived">Archive (hidden from the site)</option>
+          </select>
+          <div id="schedBox" hidden>
+            <label for="publishAt">Publish at <small>(your local time)</small></label>
+            <input id="publishAt" type="datetime-local" />
+          </div>
+          <label class="check"><input type="checkbox" id="breaking" /> Mark as breaking news</label>
+          <label class="check"><input type="checkbox" id="pinned" /> Pin to the top of the homepage</label>
+          <label class="check" id="notifyRow"><input type="checkbox" id="notify" /> Send a push notification to followers when I publish</label>
           <div id="notifyBox" hidden>
             <label for="notifyTitle">Alert title <small>(blank = the headline)</small></label>
             <input id="notifyTitle" maxlength="80" />

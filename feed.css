@@ -257,3 +257,19 @@ iframe.video { cursor: default; }
 .foot-nav button { background: none; border: 0; padding: 8px 12px; border-radius: 999px; font: 600 13px Inter, sans-serif; color: var(--green); cursor: pointer; }
 .foot-nav button:hover { background: var(--mint); text-decoration: none; }
 @media (prefers-reduced-motion: reduce) { .ring.live, .ring.live img, .bars i.run::after { animation: none; } }
+
+/* ===== Phones and tablets: show the profile and stories box above the feed ===== */
+@media (max-width: 939px) {
+  .layout { flex-direction: column; align-items: stretch; gap: 0; }
+  .side { display: block; width: 100%; position: static; order: -1; }
+  .column { max-width: none; width: 100%; margin-inline: 0; }
+  .latest-card { display: none; }
+  .profile-card { display: grid; grid-template-columns: 76px 1fr; grid-template-areas: "ring name" "ring stats" "bio bio"; column-gap: 14px; align-items: center; text-align: left; padding: 14px 14px 12px; margin-bottom: 16px; border-radius: 18px; }
+  .profile-card .ring { grid-area: ring; width: 72px; height: 72px; margin: 0; }
+  .profile-card h2 { grid-area: name; justify-content: flex-start; font-size: 17px; margin: 0 0 4px; }
+  .profile-card .bio { grid-area: bio; font-size: 13px; margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
+  .profile-card .stats { grid-area: stats; justify-content: flex-start; gap: 4px; border-top: 0; padding-top: 0; }
+  .stat { padding: 4px 10px 4px 0; text-align: left; } .stat b { font-size: 17px; }
+}
+
+.pill.brk { background: #c0392b; color: #fff; } .pill.pin { background: #fff3cd; color: #7a5b00; }

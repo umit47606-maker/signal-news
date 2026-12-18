@@ -153,42 +153,107 @@ async function login(request, env) {
 }
 
 // ---------- Posts ----------
+// ---------- Posts: drafts, scheduling, editing, pinning ----------
+// status: NULL or 'published' = live, 'draft', 'scheduled' (live automatically at publish_at), 'archived'
+const STATUSES = ['draft', 'published', 'scheduled', 'archived'];
+const VISIBLE = "(status IS NULL OR status = 'published' OR (status = 'scheduled' AND publish_at <= ?))";
+const WHEN = 'COALESCE(publish_at, created_at)';
+
 async function getPosts(env) {
   const { results } = await env.DB.prepare(
-    'SELECT id, caption, image_url, video_url, section, likes, created_at FROM posts ORDER BY created_at DESC'
-  ).all();
+    `SELECT id, caption, image_url, video_url, section, likes, pinned, breaking, ${WHEN} AS created_at, updated_at
+       FROM posts WHERE ${VISIBLE} ORDER BY pinned DESC, ${WHEN} DESC`
+  ).bind(Date.now()).all();
   return json(results.map(r => ({ ...r, url: postPath(r) })));
+}
+
+async function adminPosts(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT id, caption, image_url, video_url, section, status, publish_at, pinned, breaking, created_at, updated_at FROM posts ORDER BY ${WHEN} DESC`
+  ).all();
+  return json(results.map(r => ({ ...r, status: r.status || 'published', url: postPath(r) })));
+}
+
+async function dropImage(env, url) {
+  const m = (url || '').match(/^\/uploads\/([0-9a-f-]{36})\.(jpg|png|gif|webp)$/);
+  if (m) await env.DB.prepare('DELETE FROM images WHERE id = ?').bind(m[1]).run();
+}
+
+// Checks the fields an editor may send. Returns { error } or { f } (only the fields that were sent).
+function readPostFields(body, now) {
+  const f = {};
+  if (body.caption !== undefined) {
+    const caption = String(body.caption ?? '').trim();
+    if (!caption) return { error: 'Caption is required' };
+    if (caption.length > 5000) return { error: 'Caption is too long (5,000 characters max)' };
+    f.caption = caption;
+  }
+  if (body.section !== undefined) f.section = SECTIONS.includes(body.section) ? body.section : 'News';
+  if (body.videoUrl !== undefined) {
+    const v = body.videoUrl ? cleanVideoUrl(body.videoUrl) : null;
+    if (body.videoUrl && !v) return { error: 'Video must be a YouTube link or a direct https .mp4/.webm link' };
+    f.video_url = v;
+  }
+  if (body.imageUrl !== undefined) f.image_url = body.imageUrl ? cleanImageUrl(body.imageUrl) : null;
+  if (body.pinned !== undefined) f.pinned = body.pinned ? 1 : 0;
+  if (body.breaking !== undefined) f.breaking = body.breaking ? 1 : 0;
+  if (body.status !== undefined) {
+    if (!STATUSES.includes(body.status)) return { error: 'Unknown status' };
+    f.status = body.status;
+    if (body.status === 'scheduled') {
+      const at = Number(body.publishAt);
+      if (!Number.isFinite(at) || at <= now) return { error: 'Pick a publish time in the future' };
+      if (at > now + 366 * 86400000) return { error: 'Scheduling is limited to one year ahead' };
+      f.publish_at = Math.floor(at);
+    } else f.publish_at = null;
+  }
+  return { f };
+}
+
+async function pushForPost(request, env, post, body) {
+  const lines = post.caption.split('\n').map(x => x.trim()).filter(Boolean);
+  const head = lines[0].replace(/^(news|politics|business|sports|entertainment|podcast|videos)\s*:\s*/i, '');
+  const r = await sendPush(env, new URL(request.url).origin, {
+    title: body.notifyTitle || head, message: body.notifyMessage || lines.slice(1).join(' ') || 'Tap to read the full story',
+    path: postPath(post), postId: post.id, kind: 'article'
+  });
+  return r.ok ? { sent: true, recipients: r.recipients } : { sent: false, error: r.error };
 }
 
 async function createPost(request, env) {
   const body = await request.json().catch(() => ({}));
-  const caption = String(body.caption ?? '').trim();
-  if (!caption) return json({ error: 'Caption is required' }, 400);
-  if (caption.length > 5000) return json({ error: 'Caption is too long (5,000 characters max)' }, 400);
-  const videoUrl = cleanVideoUrl(body.videoUrl);
-  if (body.videoUrl && !videoUrl) return json({ error: 'Video must be a YouTube link or a direct https .mp4/.webm link' }, 400);
+  if (body.caption === undefined) return json({ error: 'Caption is required' }, 400);
+  const now = Date.now();
+  const { error, f } = readPostFields({ status: 'published', ...body }, now);
+  if (error) return json({ error }, 400);
   const post = {
-    id: crypto.randomUUID(),
-    caption,
-    image_url: cleanImageUrl(body.imageUrl),
-    video_url: videoUrl,
-    section: SECTIONS.includes(body.section) ? body.section : 'News',
-    likes: 0,
-    created_at: Date.now()
+    id: crypto.randomUUID(), caption: f.caption, image_url: f.image_url ?? null, video_url: f.video_url ?? null,
+    section: f.section ?? 'News', likes: 0, status: f.status, publish_at: f.publish_at ?? null,
+    pinned: f.pinned ?? 0, breaking: f.breaking ?? 0, created_at: now, updated_at: null
   };
-  await env.DB.prepare('INSERT INTO posts (id, caption, image_url, video_url, section, likes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(post.id, post.caption, post.image_url, post.video_url, post.section, post.likes, post.created_at).run();
-  let push = null;
-  if (body.notify) {
-    const lines = caption.split('\n').map(x => x.trim()).filter(Boolean);
-    const head = lines[0].replace(/^(news|politics|business|sports|entertainment|podcast|videos)\s*:\s*/i, '');
-    const r = await sendPush(env, new URL(request.url).origin, {
-      title: body.notifyTitle || head, message: body.notifyMessage || lines.slice(1).join(' ') || 'Tap to read the full story',
-      path: postPath(post), postId: post.id, kind: 'article'
-    });
-    push = r.ok ? { sent: true, recipients: r.recipients } : { sent: false, error: r.error };
-  }
-  return json({ ...post, push }, 201);
+  await env.DB.prepare('INSERT INTO posts (id, caption, image_url, video_url, section, likes, status, publish_at, pinned, breaking, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(post.id, post.caption, post.image_url, post.video_url, post.section, 0, post.status, post.publish_at, post.pinned, post.breaking, now).run();
+  const push = body.notify && post.status === 'published' ? await pushForPost(request, env, post, body) : null;
+  return json({ ...post, url: postPath(post), push }, 201);
+}
+
+async function updatePost(id, request, env) {
+  const old = await env.DB.prepare('SELECT * FROM posts WHERE id = ?').bind(id).first();
+  if (!old) return json({ error: 'Post not found' }, 404);
+  const body = await request.json().catch(() => ({}));
+  const now = Date.now();
+  const { error, f } = readPostFields(body, now);
+  if (error) return json({ error }, 400);
+  const wasLive = !old.status || old.status === 'published';
+  if (f.status === 'published' && !wasLive && old.status !== 'archived') f.created_at = now; // publishing a draft or scheduled story: it is new now
+  f.updated_at = now;
+  const cols = Object.keys(f);
+  await env.DB.prepare(`UPDATE posts SET ${cols.map(c => c + ' = ?').join(', ')} WHERE id = ?`).bind(...cols.map(c => f[c]), id).run();
+  if (f.image_url !== undefined && old.image_url && old.image_url !== f.image_url) await dropImage(env, old.image_url);
+  const post = await env.DB.prepare('SELECT * FROM posts WHERE id = ?').bind(id).first();
+  const live = !post.status || post.status === 'published';
+  const push = body.notify && live ? await pushForPost(request, env, post, body) : null;
+  return json({ ...post, status: post.status || 'published', url: postPath(post), push });
 }
 
 async function deletePost(id, env) {
@@ -392,7 +457,7 @@ function notFoundPage(origin) {
 async function articlePage(pathname, env, origin) {
   const m = pathname.match(/^\/s\/(?:.*-)?([0-9a-f]{8})$/);
   if (!m) return notFoundPage(origin);
-  const post = await env.DB.prepare('SELECT id, caption, image_url, video_url, section, created_at FROM posts WHERE substr(id, 1, 8) = ?').bind(m[1]).first();
+  const post = await env.DB.prepare(`SELECT id, caption, image_url, video_url, section, COALESCE(publish_at, created_at) AS created_at, updated_at FROM posts WHERE substr(id, 1, 8) = ? AND ${VISIBLE}`).bind(m[1], Date.now()).first();
   if (!post) return notFoundPage(origin);
   if (pathname !== postPath(post)) return Response.redirect(origin + postPath(post), 301);
 
@@ -403,7 +468,7 @@ async function articlePage(pathname, env, origin) {
   const iso = new Date(post.created_at).toISOString();
   const dateLabel = new Date(post.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' });
 
-  const { results: more } = await env.DB.prepare('SELECT id, caption, section, created_at FROM posts WHERE id != ? ORDER BY created_at DESC LIMIT 30').bind(post.id).all();
+  const { results: more } = await env.DB.prepare(`SELECT id, caption, section FROM posts WHERE id != ? AND ${VISIBLE} ORDER BY ${WHEN} DESC LIMIT 30`).bind(post.id, Date.now()).all();
   const same = more.filter(r => parseArticle(r).section === a.section);
   const related = [...same, ...more.filter(r => !same.includes(r))].slice(0, 4);
 
@@ -416,7 +481,7 @@ async function articlePage(pathname, env, origin) {
   const body = a.rest.split(/\n+/).map(x => x.trim()).filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('');
   const ld = JSON.stringify({
     '@context': 'https://schema.org', '@type': 'NewsArticle', headline: a.head.slice(0, 110), description: desc,
-    image: [image], datePublished: iso, dateModified: iso, mainEntityOfPage: canonical, articleSection: a.section,
+    image: [image], datePublished: iso, dateModified: new Date(post.updated_at || post.created_at).toISOString(), mainEntityOfPage: canonical, articleSection: a.section,
     author: { '@type': 'Organization', name: 'Naija Signal' },
     publisher: { '@type': 'Organization', name: 'Naija Signal', logo: { '@type': 'ImageObject', url: origin + '/img/logo.png' } }
   }).replace(/</g, '\\u003c');
@@ -447,7 +512,7 @@ ${related.length ? `<h2>More from Naija Signal</h2><ul class="rel">${related.map
 }
 
 async function sitemap(env, origin) {
-  const { results } = await env.DB.prepare('SELECT id, caption, section, created_at FROM posts ORDER BY created_at DESC LIMIT 1000').all();
+  const { results } = await env.DB.prepare(`SELECT id, caption, section, ${WHEN} AS created_at FROM posts WHERE ${VISIBLE} ORDER BY ${WHEN} DESC LIMIT 1000`).bind(Date.now()).all();
   const urls = [`<url><loc>${origin}/</loc></url>`, ...results.map(r => `<url><loc>${esc(origin + postPath(r))}</loc><lastmod>${new Date(r.created_at).toISOString()}</lastmod></url>`)];
   return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>`,
     { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
@@ -470,6 +535,11 @@ async function handleApi(request, env, url) {
   if (pathname === '/api/health' && m === 'GET') return health(env);
   if (pathname === '/api/posts' && m === 'GET') return getPosts(env);
   if (pathname === '/api/posts' && m === 'POST') return adminOnly(() => createPost(request, env));
+  if (pathname === '/api/admin/posts' && m === 'GET') return adminOnly(() => adminPosts(env));
+  if (pathname.startsWith('/api/posts/') && m === 'PUT') {
+    const id = pathname.slice('/api/posts/'.length);
+    return adminOnly(() => updatePost(id, request, env));
+  }
   if (pathname.startsWith('/api/posts/') && m === 'DELETE') {
     const id = pathname.slice('/api/posts/'.length);
     return adminOnly(() => deletePost(id, env));
