@@ -58,3 +58,6 @@ button.stat:hover { border-color: var(--bright); transform: translateY(-1px); }
 }
 
 .log { margin-top: 16px; background: #0d1411; color: #cfe9d8; padding: 14px; border-radius: 12px; font: 12.5px/1.6 ui-monospace, Menlo, monospace; max-height: 340px; overflow: auto; white-space: pre-wrap; }
+
+.check { display: flex; gap: 10px; align-items: center; font-weight: 600; margin-top: 20px; cursor: pointer; } .check input { width: 20px; height: 20px; flex: none; }
+.tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--mint); color: var(--dark); } .tag.bad { background: #fdf0ee; color: var(--red); }

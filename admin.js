@@ -51,7 +51,7 @@ $('loginForm').addEventListener('submit', async e => {
 $('logoutBtn').onclick = signOut;
 
 // ---------- Tabs ----------
-const TABS = ['overview', 'post', 'stories', 'manage', 'import'];
+const TABS = ['overview', 'post', 'stories', 'push', 'manage', 'import'];
 function go(tab) {
   TABS.forEach(t => ($('tab-' + t).hidden = t !== tab));
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -59,6 +59,7 @@ function go(tab) {
   if (tab === 'overview' || tab === 'manage') loadPosts();
   if (tab === 'overview' || tab === 'stories') loadStories();
   if (tab === 'overview') loadFollowers();
+  if (tab === 'push') loadPushTab();
 }
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.tab); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
@@ -138,9 +139,13 @@ $('publishBtn').onclick = async () => {
   const btn = $('publishBtn'); btn.disabled = true; btn.textContent = 'Publishing…';
   try {
     const imageUrl = postPhoto.file ? await upload(postPhoto.file) : null;
-    await postJson('/api/posts', { caption, imageUrl, videoUrl: $('videoUrl').value.trim() || null, section: $('section').value });
+    const notify = $('notify').checked;
+    const out = await postJson('/api/posts', { caption, imageUrl, videoUrl: $('videoUrl').value.trim() || null, section: $('section').value,
+      notify, notifyTitle: $('notifyTitle').value.trim(), notifyMessage: $('notifyMsg').value.trim() });
     $('caption').value = ''; $('videoUrl').value = ''; postPhoto.clear();
-    flash('Published. It is live on the website.'); go('overview');
+    $('notify').checked = false; $('notifyBox').hidden = true; $('notifyTitle').value = ''; $('notifyMsg').value = '';
+    const note = !notify ? '' : out.push?.sent ? ' Notification sent.' : ' Published, but the notification was not sent: ' + (out.push?.error || 'unknown error');
+    flash('Published. It is live on the website.' + note, notify && !out.push?.sent); go('overview');
   } catch (e) { flash(e.message, true); }
   finally { btn.disabled = false; btn.textContent = 'Publish post'; }
 };
@@ -218,6 +223,35 @@ $('impBtn').onclick = async () => {
     loadPosts();
   } catch (e) { log('Stopped: ' + e.message + (/fetch|network/i.test(e.message) ? ' (the old site may be down; try the db.json option)' : '')); }
   finally { btn.disabled = false; }
+};
+
+// ---------- Notifications ----------
+$('notify').onchange = () => ($('notifyBox').hidden = !$('notify').checked);
+async function loadPushTab() {
+  try {
+    const d = await api('/api/admin/push');
+    const st = $('pushStatus');
+    st.hidden = false;
+    st.className = 'msg ' + (d.configured ? 'ok' : 'err');
+    st.textContent = d.configured ? 'Push notifications are connected.' : 'Push is not connected yet: the ONESIGNAL_API_KEY secret is missing in Cloudflare.';
+    const ul = $('pushList'); ul.innerHTML = '';
+    if (!d.history.length) ul.innerHTML = '<li class="muted">Nothing sent yet.</li>';
+    d.history.forEach(n => {
+      const li = document.createElement('li'); li.className = 'item';
+      const bad = n.status !== 'sent';
+      li.innerHTML = `<div class="tx"><b>${esc(n.title)}</b><span>${esc(n.message)}</span><br><span>${ago(n.created_at)} · ${esc(n.kind)}${n.recipients != null ? ' · ' + n.recipients + ' recipients' : ''}${n.error ? ' · ' + esc(n.error) : ''}</span></div><span class="tag ${bad ? 'bad' : ''}">${esc(n.status)}</span>`;
+      ul.appendChild(li);
+    });
+  } catch (e) { flash(e.message, true); }
+}
+$('pushBtn').onclick = async () => {
+  const title = $('pushTitle').value.trim(), message = $('pushMsg').value.trim();
+  if (!title || !message) return flash('Write a title and a message first.', true);
+  if (!confirm('Send this notification to all followers now?')) return;
+  const btn = $('pushBtn'); btn.disabled = true; btn.textContent = 'Sending…';
+  try { await postJson('/api/admin/push', { title, message }); $('pushTitle').value = ''; $('pushMsg').value = ''; flash('Notification sent.'); loadPushTab(); }
+  catch (e) { flash(e.message, true); }
+  finally { btn.disabled = false; btn.textContent = 'Send notification'; }
 };
 
 if (getToken()) showApp();

@@ -68,6 +68,38 @@ function updateFollowUI(following, justFollowed) {
   statusBar.classList.toggle('visible', following);
 }
 
+// ---------- Push notifications (OneSignal): loaded only when someone presses Follow ----------
+const ONESIGNAL_APP_ID = 'e1040dfb-4438-45cb-b435-168d00f3a915';
+let pushReady;
+function loadPush() {
+  if (pushReady) return pushReady;
+  pushReady = new Promise((resolve, reject) => {
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    window.OneSignalDeferred.push(async OS => {
+      try { await OS.init({ appId: ONESIGNAL_APP_ID, serviceWorkerPath: 'OneSignalSDKWorker.js', notifyButton: { enable: false } }); resolve(OS); }
+      catch (e) { reject(e); }
+    });
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
+    sc.defer = true; sc.onerror = () => reject(new Error('blocked'));
+    document.head.appendChild(sc);
+  });
+  return pushReady;
+}
+async function askPush() {
+  if (!('Notification' in window) || !('serviceWorker' in navigator)) return;
+  if (Notification.permission === 'denied') return showToast('Notifications are blocked in your browser settings.');
+  try {
+    const OS = await loadPush();
+    await OS.Notifications.requestPermission();
+    if (OS.User.PushSubscription.optedIn) showToast('Notifications are on. We will alert you to big stories.');
+  } catch { /* offline or blocked by an ad blocker: following still works */ }
+}
+async function stopPush() {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  try { (await loadPush()).User.PushSubscription.optOut(); } catch { /* ignore */ }
+}
+
 followBtn.addEventListener('click', async () => {
   followBtn.disabled = true;
   if (!isFollowing()) {
@@ -84,6 +116,7 @@ followBtn.addEventListener('click', async () => {
       const data = await res.json();
       if (data.followerToken) setToken(data.followerToken);
     } catch { /* cookie is the source of truth for the UI */ }
+    askPush();
   } else {
     deleteCookie(FOLLOW_COOKIE);
     updateFollowUI(false);
@@ -95,6 +128,7 @@ followBtn.addEventListener('click', async () => {
         body: JSON.stringify({ followerToken: getToken() })
       });
     } catch {}
+    stopPush();
   }
   followBtn.disabled = false;
 });

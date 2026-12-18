@@ -116,7 +116,7 @@ async function serveImage(pathname, env) {
   if (!/^[0-9a-f-]{36}$/.test(id)) return new Response('Not found', { status: 404 });
   const row = await env.DB.prepare('SELECT mime, data FROM images WHERE id = ?').bind(id).first();
   if (!row) return new Response('Not found', { status: 404 });
-  return new Response(row.data, {
+  return new Response(new Uint8Array(row.data), {
     headers: { 'Content-Type': row.mime, 'Cache-Control': 'public, max-age=2592000, immutable' }
   });
 }
@@ -178,7 +178,17 @@ async function createPost(request, env) {
   };
   await env.DB.prepare('INSERT INTO posts (id, caption, image_url, video_url, section, likes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(post.id, post.caption, post.image_url, post.video_url, post.section, post.likes, post.created_at).run();
-  return json(post, 201);
+  let push = null;
+  if (body.notify) {
+    const lines = caption.split('\n').map(x => x.trim()).filter(Boolean);
+    const head = lines[0].replace(/^(news|politics|business|sports|entertainment|podcast|videos)\s*:\s*/i, '');
+    const r = await sendPush(env, new URL(request.url).origin, {
+      title: body.notifyTitle || head, message: body.notifyMessage || lines.slice(1).join(' ') || 'Tap to read the full story',
+      path: '/#post-' + post.id, postId: post.id, kind: 'article'
+    });
+    push = r.ok ? { sent: true, recipients: r.recipients } : { sent: false, error: r.error };
+  }
+  return json({ ...post, push }, 201);
 }
 
 async function deletePost(id, env) {
@@ -188,6 +198,66 @@ async function deletePost(id, env) {
   const m = (post.image_url || '').match(/^\/uploads\/([0-9a-f-]{36})\.(jpg|png|gif|webp)$/);
   if (m) await env.DB.prepare('DELETE FROM images WHERE id = ?').bind(m[1]).run();
   return json({ success: true });
+}
+
+// ---------- Push notifications (OneSignal) ----------
+// Needs the secret ONESIGNAL_API_KEY and the variable ONESIGNAL_APP_ID. Never sent from the browser.
+const PUSH_URL = 'https://api.onesignal.com/notifications?c=push';
+const pushConfigured = env => !!(env.ONESIGNAL_APP_ID && env.ONESIGNAL_API_KEY);
+
+async function sendPush(env, origin, { title, message, path, postId, kind }) {
+  if (!pushConfigured(env)) return { ok: false, status: 503, error: 'Push is not set up yet. The ONESIGNAL_API_KEY secret is missing.' };
+  title = String(title ?? '').trim().slice(0, 80);
+  message = String(message ?? '').trim().slice(0, 200);
+  if (!title || !message) return { ok: false, status: 400, error: 'A notification needs a title and a message' };
+  // Duplicate prevention: one alert per post, and no identical manual alert within 10 minutes
+  const dup = postId
+    ? await env.DB.prepare("SELECT id FROM notifications WHERE post_id = ? AND status != 'failed'").bind(postId).first()
+    : await env.DB.prepare("SELECT id FROM notifications WHERE title = ? AND message = ? AND status != 'failed' AND created_at > ?")
+        .bind(title, message, Date.now() - 600000).first();
+  if (dup) return { ok: false, status: 409, error: postId ? 'An alert was already sent for this story' : 'The same alert was just sent. Wait 10 minutes or change the text.' };
+
+  const id = crypto.randomUUID();
+  const url = origin + (path && String(path).startsWith('/') ? path : '/');
+  await env.DB.prepare("INSERT INTO notifications (id, post_id, kind, title, message, url, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'sending', ?)")
+    .bind(id, postId || null, kind, title, message, url, Date.now()).run();
+  const finish = (status, error, osId, recipients) =>
+    env.DB.prepare('UPDATE notifications SET status = ?, error = ?, onesignal_id = ?, recipients = ? WHERE id = ?')
+      .bind(status, error || null, osId || null, recipients ?? null, id).run();
+  try {
+    const res = await fetch(PUSH_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Key ${env.ONESIGNAL_API_KEY}` },
+      body: JSON.stringify({
+        app_id: env.ONESIGNAL_APP_ID, target_channel: 'push', included_segments: ['Subscribed Users'],
+        headings: { en: title }, contents: { en: message }, url, idempotency_key: id
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || (data.errors && !data.id)) {
+      const why = JSON.stringify(data.errors || data).slice(0, 200);
+      await finish('failed', why);
+      return { ok: false, status: 502, error: 'OneSignal refused the alert: ' + why };
+    }
+    await finish('sent', null, data.id, Number.isFinite(data.recipients) ? data.recipients : null);
+    return { ok: true, id, recipients: data.recipients ?? null };
+  } catch (e) {
+    await finish('failed', 'Could not reach OneSignal');
+    return { ok: false, status: 502, error: 'Could not reach OneSignal. Try again.' };
+  }
+}
+
+async function pushOverview(env) {
+  const { results } = await env.DB.prepare(
+    'SELECT id, post_id, kind, title, message, status, error, recipients, created_at FROM notifications ORDER BY created_at DESC LIMIT 30'
+  ).all();
+  return json({ configured: pushConfigured(env), history: results });
+}
+
+async function pushManual(request, env) {
+  const b = await request.json().catch(() => ({}));
+  const r = await sendPush(env, new URL(request.url).origin, { title: b.title, message: b.message, path: b.path, kind: 'manual' });
+  return r.ok ? json(r, 201) : json({ error: r.error }, r.status);
 }
 
 // ---------- Import of old posts (admin only, keeps original dates, safe to re-run) ----------
@@ -290,6 +360,8 @@ async function handleApi(request, env, url) {
     const id = pathname.slice('/api/posts/'.length);
     return adminOnly(() => deletePost(id, env));
   }
+  if (pathname === '/api/admin/push' && m === 'GET') return adminOnly(() => pushOverview(env));
+  if (pathname === '/api/admin/push' && m === 'POST') return adminOnly(() => pushManual(request, env));
   if (pathname === '/api/admin/import' && m === 'POST') return adminOnly(() => importPost(request, env));
   if (pathname === '/api/stories' && m === 'GET') return getStories(env);
   if (pathname === '/api/stories' && m === 'POST') return adminOnly(() => createStory(request, env));

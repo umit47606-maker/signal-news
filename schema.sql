@@ -36,3 +36,18 @@ CREATE TABLE IF NOT EXISTS stories (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_stories_created ON stories (created_at);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  post_id TEXT,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  url TEXT,
+  status TEXT NOT NULL,
+  error TEXT,
+  onesignal_id TEXT,
+  recipients INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notif_created ON notifications (created_at DESC);

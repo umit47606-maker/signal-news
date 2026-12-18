@@ -32,6 +32,7 @@
         <button data-tab="overview" class="on">Overview</button>
         <button data-tab="post">New post</button>
         <button data-tab="stories">Stories</button>
+        <button data-tab="push">Notifications</button>
         <button data-tab="manage">All posts</button>
         <button data-tab="import">Import from Railway</button>
       </nav>
@@ -83,6 +84,13 @@
           <input id="videoUrl" type="url" placeholder="https://www.youtube.com/watch?v=…" />
           <p class="muted">Paste a YouTube link or a direct https link ending in .mp4 or .webm. Videos play on the website without being stored on it, which keeps hosting free.</p>
 
+          <label class="check"><input type="checkbox" id="notify" /> Send a push notification to followers when I publish</label>
+          <div id="notifyBox" hidden>
+            <label for="notifyTitle">Alert title <small>(blank = the headline)</small></label>
+            <input id="notifyTitle" maxlength="80" />
+            <label for="notifyMsg">Alert message <small>(blank = the first lines of the story)</small></label>
+            <input id="notifyMsg" maxlength="200" />
+          </div>
           <button class="btn" id="publishBtn">Publish post</button>
         </div>
       </section>
@@ -104,6 +112,22 @@
         </div>
         <h2>Live now</h2>
         <ul id="storyList" class="list"></ul>
+      </section>
+
+      <section id="tab-push" hidden>
+        <h1>Notifications</h1>
+        <div id="pushStatus" class="msg" hidden></div>
+        <div class="panel">
+          <label for="pushTitle">Title <small>(80 characters)</small></label>
+          <input id="pushTitle" maxlength="80" />
+          <label for="pushMsg">Message <small>(200 characters)</small></label>
+          <textarea id="pushMsg" rows="3" maxlength="200"></textarea>
+          <p class="muted">This goes to everyone who allowed notifications. Use it for breaking news only, because readers can switch you off if you send too many.</p>
+          <button class="btn" id="pushBtn">Send notification</button>
+        </div>
+        <h2>History</h2>
+        <ul id="pushList" class="list"></ul>
+        <p class="muted">Subscriber totals are not shown here. Check them in your OneSignal dashboard under Audience.</p>
       </section>
 
       <section id="tab-manage" hidden>
