@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS posts (
   pinned INTEGER NOT NULL DEFAULT 0,
   breaking INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER,
+  author TEXT,
   likes INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );
@@ -56,3 +57,25 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_notif_created ON notifications (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at INTEGER NOT NULL,
+  last_login INTEGER,
+  created_by TEXT
+);
+CREATE TABLE IF NOT EXISTS activity_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL,
+  actor TEXT,
+  role TEXT,
+  action TEXT NOT NULL,
+  target TEXT,
+  detail TEXT,
+  ip TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_activity_at ON activity_log (at DESC);

@@ -87,6 +87,51 @@ async function safeEqual(a, b) {
   return diff === 0;
 }
 
+// ---------- Roles, team passwords and activity log ----------
+// The owner signs in with the Cloudflare secrets (ADMIN_USERNAME / ADMIN_PASSWORD) and is always "super".
+// Team accounts live in the users table. Journalists can only write their own drafts; editors can publish.
+const PERMS = {
+  super: ['posts.write', 'posts.publish', 'posts.delete', 'stories', 'push', 'users', 'log', 'import'],
+  editor: ['posts.write', 'posts.publish', 'posts.delete', 'stories', 'push'],
+  journalist: ['posts.write']
+};
+const TEAM_ROLES = ['editor', 'journalist'];
+const can = (role, perm) => (Array.isArray(perm) ? perm : [perm]).some(x => (PERMS[role] || []).includes(x));
+const PBKDF2_ITER = 100000; // the most the Workers runtime allows
+
+async function hashPassword(password, saltB64) {
+  const salt = saltB64 ? unb64url(saltB64) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBKDF2_ITER }, key, 256));
+  return `pbkdf2$${PBKDF2_ITER}$${b64url(salt)}$${b64url(bits)}`;
+}
+async function verifyPassword(password, stored) {
+  const parts = String(stored || '').split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
+  return safeEqual(await hashPassword(password, parts[2]), stored);
+}
+
+async function logActivity(env, request, actor, action, target, detail) {
+  try {
+    const ip = request.headers.get('CF-Connecting-IP') || null;
+    await env.DB.prepare('INSERT INTO activity_log (at, actor, role, action, target, detail, ip) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(Date.now(), actor?.username ?? null, actor?.role ?? null, action, target ?? null, detail ? String(detail).slice(0, 200) : null, ip).run();
+    if (Math.random() < 0.02) await env.DB.prepare('DELETE FROM activity_log WHERE id NOT IN (SELECT id FROM activity_log ORDER BY id DESC LIMIT 3000)').run();
+  } catch { /* logging must never break the action itself */ }
+}
+
+// Returns { username, role, uid? } for a valid session, or null. Suspended team accounts stop working at once.
+async function authenticate(request, env) {
+  const claims = await requireAdmin(request, env);
+  if (!claims) return null;
+  if (claims.sub === 'admin') return { username: claims.username, role: 'super' };
+  if (claims.sub === 'user' && claims.uid) {
+    const u = await env.DB.prepare('SELECT id, username, role, status FROM users WHERE id = ?').bind(claims.uid).first();
+    if (u && u.status === 'active' && TEAM_ROLES.includes(u.role)) return { username: u.username, role: u.role, uid: u.id };
+  }
+  return null;
+}
+
 // ---------- Images ----------
 function detectImage(buf) {
   const u = new Uint8Array(buf);
@@ -135,7 +180,15 @@ async function login(request, env) {
 
   const userOk = await safeEqual(String(username), env.ADMIN_USERNAME || '');
   const passOk = await safeEqual(String(password), env.ADMIN_PASSWORD);
-  if (!userOk || !passOk) {
+  let team = null;
+  if (!userOk) {
+    // Not the owner's username: check the team accounts (a dummy hash keeps timing similar when the name is unknown)
+    const u = await env.DB.prepare('SELECT id, username, password_hash, role, status FROM users WHERE username = ?').bind(String(username).toLowerCase().slice(0, 40)).first();
+    const good = await verifyPassword(String(password), u ? u.password_hash : 'pbkdf2$100000$AAAAAAAAAAAAAAAAAAAAAA$AAAA');
+    if (u && good && u.status === 'active' && TEAM_ROLES.includes(u.role)) team = u;
+  }
+  if (!(userOk && passOk) && !team) {
+    await logActivity(env, request, { username: String(username).slice(0, 40), role: null }, 'login_failed', null, null);
     // A lock that has expired starts the count again
     const base = row && row.locked_until && row.locked_until <= now ? 0 : (row?.fails || 0);
     const fails = base + 1;
@@ -148,8 +201,14 @@ async function login(request, env) {
   }
 
   await env.DB.prepare('DELETE FROM login_attempts WHERE ip = ?').bind(ip).run();
+  if (team) {
+    await env.DB.prepare('UPDATE users SET last_login = ? WHERE id = ?').bind(now, team.id).run();
+    await logActivity(env, request, { username: team.username, role: team.role }, 'login_ok', null, null);
+    return json({ token: await signToken({ sub: 'user', uid: team.id, username: team.username }, env.JWT_SECRET), username: team.username, role: team.role });
+  }
+  await logActivity(env, request, { username: env.ADMIN_USERNAME, role: 'super' }, 'login_ok', null, null);
   const token = await signToken({ sub: 'admin', username: env.ADMIN_USERNAME }, env.JWT_SECRET);
-  return json({ token, username: env.ADMIN_USERNAME });
+  return json({ token, username: env.ADMIN_USERNAME, role: 'super' });
 }
 
 // ---------- Posts ----------
@@ -167,10 +226,11 @@ async function getPosts(env) {
   return json(results.map(r => ({ ...r, url: postPath(r) })));
 }
 
-async function adminPosts(env) {
+async function adminPosts(env, actor) {
+  const mine = !can(actor.role, 'posts.publish');
   const { results } = await env.DB.prepare(
-    `SELECT id, caption, image_url, video_url, section, status, publish_at, pinned, breaking, created_at, updated_at FROM posts ORDER BY ${WHEN} DESC`
-  ).all();
+    `SELECT id, caption, image_url, video_url, section, status, publish_at, pinned, breaking, author, created_at, updated_at FROM posts ${mine ? 'WHERE author = ?' : ''} ORDER BY ${WHEN} DESC`
+  ).bind(...(mine ? [actor.username] : [])).all();
   return json(results.map(r => ({ ...r, status: r.status || 'published', url: postPath(r) })));
 }
 
@@ -220,27 +280,33 @@ async function pushForPost(request, env, post, body) {
   return r.ok ? { sent: true, recipients: r.recipients } : { sent: false, error: r.error };
 }
 
-async function createPost(request, env) {
+async function createPost(request, env, actor) {
   const body = await request.json().catch(() => ({}));
+  if (!can(actor.role, 'posts.publish')) { body.status = 'draft'; delete body.pinned; delete body.breaking; delete body.notify; } // journalists save drafts only
   if (body.caption === undefined) return json({ error: 'Caption is required' }, 400);
   const now = Date.now();
   const { error, f } = readPostFields({ status: 'published', ...body }, now);
   if (error) return json({ error }, 400);
   const post = {
     id: crypto.randomUUID(), caption: f.caption, image_url: f.image_url ?? null, video_url: f.video_url ?? null,
-    section: f.section ?? 'News', likes: 0, status: f.status, publish_at: f.publish_at ?? null,
+    section: f.section ?? 'News', likes: 0, author: actor.username, status: f.status, publish_at: f.publish_at ?? null,
     pinned: f.pinned ?? 0, breaking: f.breaking ?? 0, created_at: now, updated_at: null
   };
-  await env.DB.prepare('INSERT INTO posts (id, caption, image_url, video_url, section, likes, status, publish_at, pinned, breaking, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(post.id, post.caption, post.image_url, post.video_url, post.section, 0, post.status, post.publish_at, post.pinned, post.breaking, now).run();
+  await env.DB.prepare('INSERT INTO posts (id, caption, image_url, video_url, section, likes, status, publish_at, pinned, breaking, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(post.id, post.caption, post.image_url, post.video_url, post.section, 0, post.status, post.publish_at, post.pinned, post.breaking, actor.username, now).run();
+  await logActivity(env, request, actor, 'post_create', post.id.slice(0, 8), `${post.status}: ${parseArticle(post).head}`);
   const push = body.notify && post.status === 'published' ? await pushForPost(request, env, post, body) : null;
   return json({ ...post, url: postPath(post), push }, 201);
 }
 
-async function updatePost(id, request, env) {
+async function updatePost(id, request, env, actor) {
   const old = await env.DB.prepare('SELECT * FROM posts WHERE id = ?').bind(id).first();
   if (!old) return json({ error: 'Post not found' }, 404);
   const body = await request.json().catch(() => ({}));
+  if (!can(actor.role, 'posts.publish')) {
+    if (old.author !== actor.username || (old.status && old.status !== 'draft')) return json({ error: 'You can only edit your own drafts' }, 403);
+    body.status = 'draft'; delete body.pinned; delete body.breaking; delete body.notify;
+  }
   const now = Date.now();
   const { error, f } = readPostFields(body, now);
   if (error) return json({ error }, 400);
@@ -251,17 +317,20 @@ async function updatePost(id, request, env) {
   await env.DB.prepare(`UPDATE posts SET ${cols.map(c => c + ' = ?').join(', ')} WHERE id = ?`).bind(...cols.map(c => f[c]), id).run();
   if (f.image_url !== undefined && old.image_url && old.image_url !== f.image_url) await dropImage(env, old.image_url);
   const post = await env.DB.prepare('SELECT * FROM posts WHERE id = ?').bind(id).first();
+  const was = old.status || 'published', now_ = post.status || 'published';
+  await logActivity(env, request, actor, was !== now_ ? 'post_status' : 'post_update', id.slice(0, 8), was !== now_ ? `${was} → ${now_}: ${parseArticle(post).head}` : parseArticle(post).head);
   const live = !post.status || post.status === 'published';
   const push = body.notify && live ? await pushForPost(request, env, post, body) : null;
   return json({ ...post, status: post.status || 'published', url: postPath(post), push });
 }
 
-async function deletePost(id, env) {
+async function deletePost(id, env, actor, request) {
   const post = await env.DB.prepare('SELECT image_url FROM posts WHERE id = ?').bind(id).first();
   if (!post) return json({ error: 'Post not found' }, 404);
   await env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(id).run();
   const m = (post.image_url || '').match(/^\/uploads\/([0-9a-f-]{36})\.(jpg|png|gif|webp)$/);
   if (m) await env.DB.prepare('DELETE FROM images WHERE id = ?').bind(m[1]).run();
+  await logActivity(env, request, actor, 'post_delete', id.slice(0, 8), null);
   return json({ success: true });
 }
 
@@ -319,14 +388,15 @@ async function pushOverview(env) {
   return json({ configured: pushConfigured(env), history: results });
 }
 
-async function pushManual(request, env) {
+async function pushManual(request, env, actor) {
   const b = await request.json().catch(() => ({}));
   const r = await sendPush(env, new URL(request.url).origin, { title: b.title, message: b.message, path: b.path, kind: 'manual' });
+  await logActivity(env, request, actor, r.ok ? 'push_send' : 'push_failed', null, String(b.title || '').slice(0, 80));
   return r.ok ? json(r, 201) : json({ error: r.error }, r.status);
 }
 
 // ---------- Import of old posts (admin only, keeps original dates, safe to re-run) ----------
-async function importPost(request, env) {
+async function importPost(request, env, actor) {
   const b = await request.json().catch(() => ({}));
   const caption = String(b.caption ?? '').trim();
   if (!caption || caption.length > 5000) return json({ error: 'Invalid caption' }, 400);
@@ -355,7 +425,7 @@ async function removeStoryRows(env, rows) {
   }
 }
 
-async function createStory(request, env) {
+async function createStory(request, env, actor) {
   const body = await request.json().catch(() => ({}));
   const image = cleanImageUrl(body.imageUrl);
   if (!image) return json({ error: 'A story needs a photo' }, 400);
@@ -367,13 +437,15 @@ async function createStory(request, env) {
   const story = { id: crypto.randomUUID(), image_url: image, caption, created_at: Date.now() };
   await env.DB.prepare('INSERT INTO stories (id, image_url, caption, created_at) VALUES (?, ?, ?, ?)')
     .bind(story.id, story.image_url, story.caption, story.created_at).run();
+  await logActivity(env, request, actor, 'story_create', story.id.slice(0, 8), story.caption.slice(0, 60));
   return json(story, 201);
 }
 
-async function deleteStory(id, env) {
+async function deleteStory(id, env, actor, request) {
   const row = await env.DB.prepare('SELECT id, image_url FROM stories WHERE id = ?').bind(id).first();
   if (!row) return json({ error: 'Story not found' }, 404);
   await removeStoryRows(env, [row]);
+  await logActivity(env, request, actor, 'story_delete', id.slice(0, 8), null);
   return json({ success: true });
 }
 
@@ -519,6 +591,66 @@ async function sitemap(env, origin) {
 }
 const robots = origin => new Response(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n`, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
+// ---------- Team accounts (owner only), own account, activity log ----------
+const USERNAME_RE = /^[a-z0-9._-]{3,30}$/;
+const publicUser = u => ({ id: u.id, username: u.username, role: u.role, status: u.status, created_at: u.created_at, last_login: u.last_login });
+
+async function listUsers(env) {
+  const { results } = await env.DB.prepare('SELECT id, username, role, status, created_at, last_login FROM users ORDER BY created_at DESC').all();
+  return json(results);
+}
+async function createUser(request, env, actor) {
+  const b = await request.json().catch(() => ({}));
+  const username = String(b.username ?? '').trim().toLowerCase();
+  if (!USERNAME_RE.test(username)) return json({ error: 'Username: 3 to 30 letters, numbers, dots, dashes or underscores' }, 400);
+  if (username === String(env.ADMIN_USERNAME || '').toLowerCase()) return json({ error: 'That username is reserved' }, 400);
+  if (!TEAM_ROLES.includes(b.role)) return json({ error: 'Role must be editor or journalist' }, 400);
+  if (typeof b.password !== 'string' || b.password.length < 10 || b.password.length > 100) return json({ error: 'Password must be 10 to 100 characters' }, 400);
+  if (await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first()) return json({ error: 'That username is taken' }, 409);
+  const u = { id: crypto.randomUUID(), username, role: b.role, status: 'active', created_at: Date.now(), last_login: null };
+  await env.DB.prepare('INSERT INTO users (id, username, password_hash, role, status, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(u.id, u.username, await hashPassword(b.password), u.role, u.status, u.created_at, actor.username).run();
+  await logActivity(env, request, actor, 'user_create', username, u.role);
+  return json(publicUser(u), 201);
+}
+async function updateUser(id, request, env, actor) {
+  const u = await env.DB.prepare('SELECT id, username, role, status, created_at, last_login FROM users WHERE id = ?').bind(id).first();
+  if (!u) return json({ error: 'Account not found' }, 404);
+  const b = await request.json().catch(() => ({}));
+  const sets = [], vals = [], notes = [];
+  if (b.role !== undefined) { if (!TEAM_ROLES.includes(b.role)) return json({ error: 'Role must be editor or journalist' }, 400); sets.push('role = ?'); vals.push(b.role); notes.push('role ' + b.role); u.role = b.role; }
+  if (b.status !== undefined) { if (!['active', 'suspended'].includes(b.status)) return json({ error: 'Status must be active or suspended' }, 400); sets.push('status = ?'); vals.push(b.status); notes.push(b.status); u.status = b.status; }
+  if (b.password !== undefined) {
+    if (typeof b.password !== 'string' || b.password.length < 10 || b.password.length > 100) return json({ error: 'Password must be 10 to 100 characters' }, 400);
+    sets.push('password_hash = ?'); vals.push(await hashPassword(b.password)); notes.push('password reset');
+  }
+  if (!sets.length) return json({ error: 'Nothing to change' }, 400);
+  await env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
+  await logActivity(env, request, actor, 'user_update', u.username, notes.join(', '));
+  return json(publicUser(u));
+}
+async function deleteUser(id, request, env, actor) {
+  const u = await env.DB.prepare('SELECT username FROM users WHERE id = ?').bind(id).first();
+  if (!u) return json({ error: 'Account not found' }, 404);
+  await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(id).run();
+  await logActivity(env, request, actor, 'user_delete', u.username, null);
+  return json({ success: true });
+}
+async function changeOwnPassword(request, env, actor) {
+  if (actor.role === 'super') return json({ error: 'The owner password is kept in Cloudflare (ADMIN_PASSWORD), not here.' }, 400);
+  const b = await request.json().catch(() => ({}));
+  const u = await env.DB.prepare('SELECT password_hash FROM users WHERE id = ?').bind(actor.uid).first();
+  if (!u || !(await verifyPassword(String(b.current ?? ''), u.password_hash))) return json({ error: 'Your current password is not right' }, 400);
+  if (typeof b.next !== 'string' || b.next.length < 10 || b.next.length > 100) return json({ error: 'New password must be 10 to 100 characters' }, 400);
+  await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(await hashPassword(b.next), actor.uid).run();
+  await logActivity(env, request, actor, 'password_change', actor.username, null);
+  return json({ success: true });
+}
+async function activityLog(env) {
+  const { results } = await env.DB.prepare('SELECT id, at, actor, role, action, target, detail, ip FROM activity_log ORDER BY id DESC LIMIT 150').all();
+  return json(results);
+}
+
 // ---------- Health ----------
 async function health(env) {
   const p = await env.DB.prepare('SELECT COUNT(*) AS n FROM posts').first();
@@ -530,31 +662,43 @@ async function health(env) {
 async function handleApi(request, env, url) {
   const { pathname } = url;
   const m = request.method;
-  const adminOnly = async fn => (await requireAdmin(request, env)) ? fn() : json({ error: 'Unauthorized' }, 401);
+  const adminOnly = async (fn, perm) => {
+    const actor = await authenticate(request, env);
+    if (!actor) return json({ error: 'Unauthorized' }, 401);
+    if (perm && !can(actor.role, perm)) return json({ error: 'Your role is not allowed to do that' }, 403);
+    return fn(actor);
+  };
 
   if (pathname === '/api/health' && m === 'GET') return health(env);
   if (pathname === '/api/posts' && m === 'GET') return getPosts(env);
-  if (pathname === '/api/posts' && m === 'POST') return adminOnly(() => createPost(request, env));
-  if (pathname === '/api/admin/posts' && m === 'GET') return adminOnly(() => adminPosts(env));
+  if (pathname === '/api/posts' && m === 'POST') return adminOnly(a => createPost(request, env, a), 'posts.write');
+  if (pathname === '/api/admin/posts' && m === 'GET') return adminOnly(a => adminPosts(env, a), 'posts.write');
   if (pathname.startsWith('/api/posts/') && m === 'PUT') {
     const id = pathname.slice('/api/posts/'.length);
-    return adminOnly(() => updatePost(id, request, env));
+    return adminOnly(a => updatePost(id, request, env, a), 'posts.write');
   }
   if (pathname.startsWith('/api/posts/') && m === 'DELETE') {
     const id = pathname.slice('/api/posts/'.length);
-    return adminOnly(() => deletePost(id, env));
+    return adminOnly(a => deletePost(id, env, a, request), 'posts.delete');
   }
-  if (pathname === '/api/admin/push' && m === 'GET') return adminOnly(() => pushOverview(env));
-  if (pathname === '/api/admin/push' && m === 'POST') return adminOnly(() => pushManual(request, env));
-  if (pathname === '/api/admin/import' && m === 'POST') return adminOnly(() => importPost(request, env));
+  if (pathname === '/api/admin/push' && m === 'GET') return adminOnly(() => pushOverview(env), 'push');
+  if (pathname === '/api/admin/push' && m === 'POST') return adminOnly(a => pushManual(request, env, a), 'push');
+  if (pathname === '/api/admin/import' && m === 'POST') return adminOnly(a => importPost(request, env, a), 'import');
   if (pathname === '/api/stories' && m === 'GET') return getStories(env);
-  if (pathname === '/api/stories' && m === 'POST') return adminOnly(() => createStory(request, env));
+  if (pathname === '/api/stories' && m === 'POST') return adminOnly(a => createStory(request, env, a), 'stories');
   if (pathname.startsWith('/api/stories/') && m === 'DELETE') {
     const id = pathname.slice('/api/stories/'.length);
-    return adminOnly(() => deleteStory(id, env));
+    return adminOnly(a => deleteStory(id, env, a, request), 'stories');
   }
   if (pathname === '/api/admin/login' && m === 'POST') return login(request, env);
-  if (pathname === '/api/upload' && m === 'POST') return adminOnly(() => upload(request, env));
+  if (pathname === '/api/admin/me' && m === 'GET') return adminOnly(a => json({ username: a.username, role: a.role, perms: PERMS[a.role] }));
+  if (pathname === '/api/admin/password' && m === 'POST') return adminOnly(a => changeOwnPassword(request, env, a));
+  if (pathname === '/api/admin/users' && m === 'GET') return adminOnly(() => listUsers(env), 'users');
+  if (pathname === '/api/admin/users' && m === 'POST') return adminOnly(a => createUser(request, env, a), 'users');
+  if (pathname.startsWith('/api/admin/users/') && m === 'PUT') return adminOnly(a => updateUser(pathname.slice(17), request, env, a), 'users');
+  if (pathname.startsWith('/api/admin/users/') && m === 'DELETE') return adminOnly(a => deleteUser(pathname.slice(17), request, env, a), 'users');
+  if (pathname === '/api/admin/log' && m === 'GET') return adminOnly(() => activityLog(env), 'log');
+  if (pathname === '/api/upload' && m === 'POST') return adminOnly(() => upload(request, env), ['posts.write', 'stories']);
   if (pathname === '/api/follow' && m === 'POST') return follow(request, env);
   if (pathname === '/api/unfollow' && m === 'POST') return unfollow(request, env);
   if (pathname === '/api/follow/status' && m === 'GET') return followStatus(url, env);
@@ -565,8 +709,24 @@ async function handleApi(request, env, url) {
   return json({ error: 'Not found' }, 404);
 }
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
+};
+function withSecurityHeaders(res) {
+  const r = new Response(res.body, res);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) r.headers.set(k, v);
+  return r;
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env) { return withSecurityHeaders(await route(request, env)); }
+};
+
+async function route(request, env) {
+  {
     const url = new URL(request.url);
     try {
       if (url.pathname.startsWith('/api/')) return await handleApi(request, env, url);

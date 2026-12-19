@@ -29,7 +29,19 @@ async function api(path, opts = {}) {
 const postJson = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 // ---------- Sign in / out ----------
-function showApp() { $('login').hidden = true; $('app').hidden = false; go('overview'); }
+function showApp() { $('login').hidden = true; $('app').hidden = false; applyRole().then(() => go('overview')); }
+async function applyRole() {
+  try { ME = await api('/api/admin/me'); ME.perms = Array.isArray(ME.perms) ? ME.perms : []; } catch { return; }
+  $('whoami').textContent = `${ME.username} · ${ME.role === 'super' ? 'owner' : ME.role}`;
+  document.querySelectorAll('#nav [data-perm]').forEach(b => (b.hidden = !ME.perms.includes(b.dataset.perm)));
+  document.querySelectorAll('#nav [data-role-not]').forEach(b => (b.hidden = ME.role === b.dataset.roleNot));
+  const canPublish = ME.perms.includes('posts.publish');
+  [...$('status').options].forEach(o => (o.hidden = o.disabled = !canPublish && o.value !== 'draft'));
+  if (!canPublish) $('status').value = 'draft';
+  ['breaking', 'pinned'].forEach(id => ($(id).closest('label').hidden = !canPublish));
+  document.querySelectorAll('[data-go="stories"], [data-go="manage"]').forEach(b => { if (b.dataset.go === 'stories') b.hidden = !ME.perms.includes('stories'); });
+  syncPostForm();
+}
 function signOut() {
   localStorage.removeItem('signal_admin_token');
   $('app').hidden = true; $('login').hidden = false; $('password').value = '';
@@ -51,7 +63,8 @@ $('loginForm').addEventListener('submit', async e => {
 $('logoutBtn').onclick = signOut;
 
 // ---------- Tabs ----------
-const TABS = ['overview', 'post', 'stories', 'push', 'manage', 'import'];
+const TABS = ['overview', 'post', 'stories', 'push', 'manage', 'team', 'activity', 'account', 'import'];
+let ME = { role: 'super', perms: [] };
 function go(tab) {
   TABS.forEach(t => ($('tab-' + t).hidden = t !== tab));
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -60,6 +73,8 @@ function go(tab) {
   if (tab === 'overview' || tab === 'stories') loadStories();
   if (tab === 'overview') loadFollowers();
   if (tab === 'push') loadPushTab();
+  if (tab === 'team') loadTeam();
+  if (tab === 'activity') loadLog();
 }
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.tab); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
@@ -123,14 +138,16 @@ function postRow(p) {
     <span><span class="tag ${status === 'published' ? '' : 'bad'}">${STATUS_LABEL[status] || status}</span>${p.breaking ? ' <span class="tag bad">Breaking</span>' : ''}${p.pinned ? ' <span class="tag">Pinned</span>' : ''}
     ${esc(sec)}${p.video_url ? ' · video' : ''} · ${when}</span></div>
     <div class="acts"><button class="btn alt small" data-a="edit">Edit</button>
-    <button class="btn alt small" data-a="toggle">${status === 'published' ? 'Unpublish' : 'Publish'}</button>
-    <button class="btn danger small" data-a="del">Delete</button></div>`;
+    ${ME.perms.includes('posts.publish') ? `<button class="btn alt small" data-a="toggle">${status === 'published' ? 'Unpublish' : 'Publish'}</button>` : ''}
+    ${ME.perms.includes('posts.delete') ? '<button class="btn danger small" data-a="del">Delete</button>' : ''}</div>`;
   li.querySelector('[data-a="edit"]').onclick = () => startEdit(p);
-  li.querySelector('[data-a="toggle"]').onclick = async () => {
+  const tg = li.querySelector('[data-a="toggle"]');
+  if (tg) tg.onclick = async () => {
     try { await putJson('/api/posts/' + p.id, { status: status === 'published' ? 'draft' : 'published' }); flash(status === 'published' ? 'Unpublished. It is now a draft.' : 'Published.'); loadPosts(); }
     catch (e) { flash(e.message, true); }
   };
-  li.querySelector('[data-a="del"]').onclick = async () => {
+  const dl = li.querySelector('[data-a="del"]');
+  if (dl) dl.onclick = async () => {
     if (!confirm('Delete this post permanently?')) return;
     try { await api('/api/posts/' + p.id, { method: 'DELETE' }); flash('Post deleted'); loadPosts(); } catch (e) { flash(e.message, true); }
   };
@@ -139,7 +156,7 @@ function postRow(p) {
 async function loadPosts() {
   try {
     postsCache = await api('/api/admin/posts');
-    $('sPosts').textContent = postsCache.filter(p => p.status === 'published').length;
+    $('sPosts').textContent = postsCache.filter(p => p.status === 'published').length + (ME.perms.includes('posts.publish') ? '' : ' (yours)');
     const fill = (el, list) => { el.innerHTML = ''; list.length ? list.forEach(p => el.appendChild(postRow(p))) : (el.innerHTML = '<li class="muted">No posts yet.</li>'); };
     fill($('recentList'), postsCache.slice(0, 5)); fill($('postList'), postsCache);
   } catch (e) { flash(e.message || 'Could not load posts', true); }
@@ -280,6 +297,55 @@ $('impBtn').onclick = async () => {
     loadPosts();
   } catch (e) { log('Stopped: ' + e.message + (/fetch|network/i.test(e.message) ? ' (the old site may be down; try the db.json option)' : '')); }
   finally { btn.disabled = false; }
+};
+
+// ---------- Team (owner) ----------
+async function loadTeam() {
+  try {
+    const list = await api('/api/admin/users');
+    const ul = $('teamList'); ul.innerHTML = '';
+    if (!list.length) ul.innerHTML = '<li class="muted">No team accounts yet.</li>';
+    list.forEach(u => {
+      const li = document.createElement('li'); li.className = 'item';
+      li.innerHTML = `<div class="tx"><b>${esc(u.username)}</b><span><span class="tag ${u.status === 'active' ? '' : 'bad'}">${esc(u.status)}</span> ${esc(u.role)} · ${u.last_login ? 'last sign-in ' + ago(u.last_login) : 'never signed in'}</span></div>
+        <div class="acts"><button class="btn alt small" data-a="role">Make ${u.role === 'editor' ? 'journalist' : 'editor'}</button>
+        <button class="btn alt small" data-a="sus">${u.status === 'active' ? 'Suspend' : 'Reactivate'}</button>
+        <button class="btn alt small" data-a="pw">Reset password</button>
+        <button class="btn danger small" data-a="del">Delete</button></div>`;
+      const act = (sel, fn) => (li.querySelector(`[data-a="${sel}"]`).onclick = async () => { try { await fn(); loadTeam(); } catch (e) { flash(e.message, true); } });
+      act('role', async () => { await putJson('/api/admin/users/' + u.id, { role: u.role === 'editor' ? 'journalist' : 'editor' }); flash('Role changed'); });
+      act('sus', async () => { await putJson('/api/admin/users/' + u.id, { status: u.status === 'active' ? 'suspended' : 'active' }); flash(u.status === 'active' ? 'Suspended. They are signed out now.' : 'Reactivated'); });
+      act('pw', async () => { const pw = prompt(`New password for ${u.username} (at least 10 characters):`); if (pw) { await putJson('/api/admin/users/' + u.id, { password: pw }); flash('Password reset. Tell them privately.'); } });
+      act('del', async () => { if (confirm(`Delete the account ${u.username}? Their stories stay on the site.`)) { await api('/api/admin/users/' + u.id, { method: 'DELETE' }); flash('Account deleted'); } });
+      ul.appendChild(li);
+    });
+  } catch (e) { flash(e.message, true); }
+}
+$('tCreate').onclick = async () => {
+  const btn = $('tCreate'); btn.disabled = true;
+  try {
+    await postJson('/api/admin/users', { username: $('tUser').value, password: $('tPass').value, role: $('tRole').value });
+    $('tUser').value = ''; $('tPass').value = ''; flash('Account created. Give them the username and password privately.'); loadTeam();
+  } catch (e) { flash(e.message, true); } finally { btn.disabled = false; }
+};
+const ACTION_TEXT = { login_ok: 'signed in', login_failed: 'failed sign-in', post_create: 'created a story', post_update: 'edited a story', post_status: 'changed story status', post_delete: 'deleted a story',
+  story_create: 'posted a story (24h)', story_delete: 'deleted a 24h story', push_send: 'sent a notification', push_failed: 'notification failed', user_create: 'created an account', user_update: 'changed an account', user_delete: 'deleted an account', password_change: 'changed own password' };
+async function loadLog() {
+  try {
+    const rows = await api('/api/admin/log');
+    const ul = $('logList'); ul.innerHTML = '';
+    if (!rows.length) ul.innerHTML = '<li class="muted">Nothing recorded yet.</li>';
+    rows.forEach(r => {
+      const li = document.createElement('li'); li.className = 'item';
+      const bad = /failed/.test(r.action);
+      li.innerHTML = `<div class="tx"><b>${esc(r.actor || 'unknown')} ${esc(ACTION_TEXT[r.action] || r.action)}</b><span>${esc([r.target, r.detail].filter(Boolean).join(' · '))}</span><br><span>${new Date(r.at).toLocaleString()}${r.ip ? ' · ' + esc(r.ip) : ''}</span></div><span class="tag ${bad ? 'bad' : ''}">${esc(r.role || 'visitor')}</span>`;
+      ul.appendChild(li);
+    });
+  } catch (e) { flash(e.message, true); }
+}
+$('pwBtn').onclick = async () => {
+  try { await postJson('/api/admin/password', { current: $('pwCur').value, next: $('pwNew').value }); $('pwCur').value = ''; $('pwNew').value = ''; flash('Password changed.'); }
+  catch (e) { flash(e.message, true); }
 };
 
 // ---------- Notifications ----------

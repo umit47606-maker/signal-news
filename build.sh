@@ -3,7 +3,7 @@
 # 1. Files uploaded at the top level of the repo are copied into frontend/ (the public website folder).
 # 2. The Worker settings file is written, then the site is deployed.
 set -e
-cp -f *.html *.css app.js admin.js OneSignalSDKWorker.js frontend/ 2>/dev/null || true
+cp -f *.html *.css app.js admin.js OneSignalSDKWorker.js _headers frontend/ 2>/dev/null || true
 cat > wrangler.jsonc <<'JSON'
 {
   "name": "signal-news",

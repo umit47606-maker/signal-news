@@ -31,12 +31,16 @@
       <nav id="nav">
         <button data-tab="overview" class="on">Overview</button>
         <button data-tab="post">New post</button>
-        <button data-tab="stories">Stories</button>
-        <button data-tab="push">Notifications</button>
+        <button data-tab="stories" data-perm="stories">Stories</button>
+        <button data-tab="push" data-perm="push">Notifications</button>
         <button data-tab="manage">All posts</button>
-        <button data-tab="import">Import from Railway</button>
+        <button data-tab="team" data-perm="users">Team</button>
+        <button data-tab="activity" data-perm="log">Activity</button>
+        <button data-tab="account" data-role-not="super">My account</button>
+        <button data-tab="import" data-perm="import">Import from Railway</button>
       </nav>
       <div class="side-foot">
+        <span id="whoami" class="muted"></span>
         <a href="/" target="_blank" rel="noopener">View website ↗</a>
         <button id="logoutBtn" class="link">Log out</button>
       </div>
@@ -147,6 +151,37 @@
       <section id="tab-manage" hidden>
         <h1>All posts</h1>
         <ul id="postList" class="list"></ul>
+      </section>
+
+      <section id="tab-team" hidden>
+        <h1>Team</h1>
+        <p class="muted"><b>Editors</b> can publish, schedule, pin, send alerts and post stories. <b>Journalists</b> can only write drafts and edit their own drafts, which an editor then publishes. Your own owner login is not listed here and cannot be suspended.</p>
+        <div class="panel">
+          <label for="tUser">Username <small>(letters, numbers, dots, dashes)</small></label>
+          <input id="tUser" maxlength="30" autocomplete="off" />
+          <label for="tPass">Starting password <small>(at least 10 characters; give it to them privately)</small></label>
+          <input id="tPass" type="text" autocomplete="off" maxlength="100" />
+          <label for="tRole">Role</label>
+          <select id="tRole"><option value="editor">Editor</option><option value="journalist">Journalist</option></select>
+          <button class="btn" id="tCreate">Create account</button>
+        </div>
+        <h2>Accounts</h2>
+        <ul id="teamList" class="list"></ul>
+      </section>
+
+      <section id="tab-activity" hidden>
+        <h1>Activity log</h1>
+        <p class="muted">The last 150 sign-ins and changes. Passwords are never recorded.</p>
+        <ul id="logList" class="list"></ul>
+      </section>
+
+      <section id="tab-account" hidden>
+        <h1>My account</h1>
+        <div class="panel">
+          <label for="pwCur">Current password</label><input id="pwCur" type="password" autocomplete="current-password" />
+          <label for="pwNew">New password <small>(at least 10 characters)</small></label><input id="pwNew" type="password" autocomplete="new-password" />
+          <button class="btn" id="pwBtn">Change password</button>
+        </div>
       </section>
 
       <section id="tab-import" hidden>
